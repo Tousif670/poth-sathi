@@ -6,6 +6,7 @@ import { useState } from "react";
 import {
   Compass,
   Hotel,
+  LogIn,
   MapPin,
   MessageSquare,
   Moon,
@@ -169,37 +170,60 @@ export function Navbar() {
             aria-label={t("থিম পরিবর্তন করুন", "Toggle color theme")}
             title={t("থিম পরিবর্তন করুন", "Toggle color theme")}
           >
-            {darkMode ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4 text-muted-foreground" />}
+            {darkMode ? (
+              <Sun className="h-4 w-4 text-amber-400" />
+            ) : (
+              <Moon className="h-4 w-4 text-muted-foreground" />
+            )}
           </Button>
 
           <LangToggle />
 
           {user ? (
-            <div className="flex items-center gap-2">
-              <span className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-feature-home-border bg-feature-home-tint px-3 py-1 text-xs font-semibold text-feature-home dark:text-teal-300">
+            <div className="flex items-center gap-1.5">
+              <Link
+                href="/auth"
+                data-testid="navbar-profile-link"
+                className="inline-flex items-center gap-1.5 rounded-full border border-feature-home-border bg-feature-home-tint px-3 py-1 text-xs font-semibold text-feature-home hover:bg-feature-home hover:text-white transition-colors dark:text-teal-300"
+              >
                 <UserCheck className="h-3.5 w-3.5" />
-                <span>{user.display_name || messages.auth.guest}</span>
+                <span className="max-w-[110px] truncate">
+                  {user.display_name || messages.auth.guest}
+                </span>
                 {user.role === "admin" && (
                   <span className="ml-1 rounded bg-feature-fares-tint px-1.5 py-0.5 text-[10px] font-bold text-feature-fares">
                     {messages.auth.adminBadge}
                   </span>
                 )}
-              </span>
+              </Link>
               <Button type="button" variant="ghost" size="sm" onClick={signOut}>
                 {messages.auth.signOut}
               </Button>
             </div>
           ) : (
-            <Button
-              type="button"
-              size="sm"
-              disabled={loading}
-              onClick={() => signInAsGuest(locale)}
-              data-testid="guest-login-btn"
-              className="bg-primary text-primary-foreground hover:bg-primary-hover"
-            >
-              {messages.auth.signInGuest}
-            </Button>
+            <div className="flex items-center gap-1.5">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={loading}
+                onClick={() => signInAsGuest(locale)}
+                data-testid="guest-login-btn"
+                className="hidden sm:inline-flex border-feature-home-border text-feature-home hover:bg-feature-home-tint dark:text-teal-300"
+              >
+                {messages.auth.signInGuest}
+              </Button>
+              <Link href="/auth" data-testid="navbar-login-link">
+                <Button
+                  type="button"
+                  size="sm"
+                  className="gap-1.5 bg-primary text-primary-foreground hover:bg-primary-hover"
+                >
+                  <LogIn className="h-3.5 w-3.5" />
+                  <span>{messages.nav.auth}</span>
+                </Button>
+              </Link>
+            </div>
           )}
         </div>
       </div>

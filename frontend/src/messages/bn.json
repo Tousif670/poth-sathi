@@ -12,14 +12,22 @@
     "safety": "সৈকত নিরাপত্তা",
     "emergency": "জরুরি SOS",
     "chat": "এআই চ্যাট",
-    "admin": "অ্যাডমিন"
+    "admin": "অ্যাডমিন",
+    "auth": "লগইন / রেজিস্ট্রেশন"
   },
   "auth": {
     "guest": "অতিথি পর্যটক",
     "signInGuest": "অতিথি হিসেবে শুরু করুন",
     "signedInAs": "লগইনকৃত:",
     "signOut": "লগআউট",
-    "adminBadge": "অ্যাডমিন"
+    "adminBadge": "অ্যাডমিন",
+    "loginTab": "লগইন করুন",
+    "registerTab": "নতুন অ্যাকাউন্ট",
+    "googleSignIn": "গুগল দিয়ে লগইন করুন",
+    "emailLabel": "ইমেইল ঠিকানা",
+    "passwordLabel": "পাসওয়ার্ড",
+    "displayNameLabel": "আপনার নাম",
+    "profileTitle": "আপনার পর্যটক প্রোফাইল"
   },
   "badges": {
     "verified": "যাচাইকৃত তথ্য",
