@@ -12,14 +12,22 @@
     "safety": "Beach Safety",
     "emergency": "Emergency SOS",
     "chat": "AI Chat",
-    "admin": "Admin"
+    "admin": "Admin",
+    "auth": "Login / Register"
   },
   "auth": {
     "guest": "Guest Tourist",
     "signInGuest": "Continue as Guest",
     "signedInAs": "Signed in:",
     "signOut": "Sign out",
-    "adminBadge": "Admin"
+    "adminBadge": "Admin",
+    "loginTab": "Sign In",
+    "registerTab": "Create Account",
+    "googleSignIn": "Continue with Google",
+    "emailLabel": "Email Address",
+    "passwordLabel": "Password",
+    "displayNameLabel": "Full Name / Display Name",
+    "profileTitle": "Your Tourist Account"
   },
   "badges": {
     "verified": "Verified Data",
