@@ -4,12 +4,18 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import { apiFetch } from "@/lib/api";
 import {
   type AuthTokenSession,
+  type ContactChannel,
+  type PendingVerificationRecord,
+  getPendingVerification,
   getStoredAuthSession,
-  registerWithEmailViaAuth,
+  resendRegistrationOtp,
+  setPendingVerification,
   setStoredAuthSession,
   signInAnonymouslyViaAuth,
-  signInWithEmailViaAuth,
+  signInWithContactViaAuth,
   signInWithGoogleViaAuth,
+  startRegistrationVerification,
+  verifyOtpAndCompleteRegistration,
 } from "@/lib/firebase";
 import type { Locale } from "@/lib/utils";
 
@@ -26,16 +32,27 @@ export interface UserProfile {
 interface AuthContextValue {
   session: AuthTokenSession | null;
   user: UserProfile | null;
+  isVerified: boolean;
+  pendingVerification: PendingVerificationRecord | null;
   loading: boolean;
   error: string | null;
   signInAsGuest: (preferredLanguage?: Locale) => Promise<void>;
-  signInWithEmail: (email: string, password: string, preferredLanguage?: Locale) => Promise<void>;
-  registerWithEmail: (
-    email: string,
+  signInWithContact: (
+    contact: string,
+    channel: ContactChannel,
     password: string,
-    displayName: string,
     preferredLanguage?: Locale,
   ) => Promise<void>;
+  signInWithEmail: (email: string, password: string, preferredLanguage?: Locale) => Promise<void>;
+  initiateRegistration: (params: {
+    contact: string;
+    channel: ContactChannel;
+    password: string;
+    displayName: string;
+  }) => PendingVerificationRecord;
+  resendOtp: () => PendingVerificationRecord;
+  cancelPendingVerification: () => void;
+  verifyRegistrationOtp: (otpCode: string, preferredLanguage?: Locale) => Promise<void>;
   signInWithGoogle: (preferredLanguage?: Locale) => Promise<void>;
   updateProfile: (payload: {
     display_name?: string | null;
@@ -48,10 +65,31 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
+function createImmediateLocalProfile(
+  activeSession: AuthTokenSession,
+  preferredLanguage: Locale = "bn",
+): UserProfile {
+  const now = new Date().toISOString();
+  return {
+    uid: activeSession.uid,
+    role: "tourist",
+    display_name: activeSession.displayName ?? null,
+    auth_provider: activeSession.authProvider,
+    preferred_language: preferredLanguage,
+    created_at: now,
+    last_login: now,
+  };
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<AuthTokenSession | null>(() => getStoredAuthSession());
-  const [user, setUser] = useState<UserProfile | null>(null);
-  const [loading, setLoading] = useState<boolean>(() => Boolean(getStoredAuthSession()));
+  const [user, setUser] = useState<UserProfile | null>(() => {
+    const stored = getStoredAuthSession();
+    return stored ? createImmediateLocalProfile(stored) : null;
+  });
+  const [pendingVerification, setPendingVerificationState] =
+    useState<PendingVerificationRecord | null>(() => getPendingVerification());
+  const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
   const fetchSyncedProfile = useCallback(
@@ -125,6 +163,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           uid: `guest_${Date.now()}`,
           idToken: "offline-guest-token",
           authProvider: "anonymous",
+          isVerified: true,
         };
         setStoredAuthSession(fallbackSession);
         setSession(fallbackSession);
@@ -144,50 +183,81 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [fetchSyncedProfile],
   );
 
-  const registerWithEmail = useCallback(
+  const initiateRegistration = useCallback(
+    (params: {
+      contact: string;
+      channel: ContactChannel;
+      password: string;
+      displayName: string;
+    }): PendingVerificationRecord => {
+      setError(null);
+      const record = startRegistrationVerification(params);
+      setPendingVerificationState(record);
+      return record;
+    },
+    [],
+  );
+
+  const resendOtp = useCallback((): PendingVerificationRecord => {
+    setError(null);
+    const updated = resendRegistrationOtp();
+    setPendingVerificationState(updated);
+    return updated;
+  }, []);
+
+  const cancelPendingVerification = useCallback(() => {
+    setPendingVerification(null);
+    setPendingVerificationState(null);
+    setError(null);
+  }, []);
+
+  const verifyRegistrationOtp = useCallback(
+    async (otpCode: string, preferredLanguage: Locale = "bn") => {
+      setLoading(true);
+      setError(null);
+      try {
+        const verifiedSession = await verifyOtpAndCompleteRegistration(otpCode);
+        setPendingVerificationState(null);
+        setSession(verifiedSession);
+        const profile = await fetchSyncedProfile(
+          verifiedSession,
+          preferredLanguage,
+          verifiedSession.displayName,
+        );
+        setUser(profile);
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : "VERIFICATION_FAILED";
+        setError(msg);
+        throw err;
+      } finally {
+        setLoading(false);
+      }
+    },
+    [fetchSyncedProfile],
+  );
+
+  const signInWithContact = useCallback(
     async (
-      email: string,
+      contact: string,
+      channel: ContactChannel,
       password: string,
-      displayName: string,
       preferredLanguage: Locale = "bn",
     ) => {
       setLoading(true);
       setError(null);
       try {
-        const newSession = await registerWithEmailViaAuth(email, password, displayName);
+        const newSession = await signInWithContactViaAuth(contact, channel, password);
         setSession(newSession);
-        const profile = await fetchSyncedProfile(newSession, preferredLanguage, displayName);
+        const profile = await fetchSyncedProfile(
+          newSession,
+          preferredLanguage,
+          newSession.displayName,
+        );
         setUser(profile);
       } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : "";
-        if (
-          msg.includes("EMAIL_EXISTS") ||
-          msg.includes("INVALID_EMAIL") ||
-          msg.includes("WEAK_PASSWORD")
-        ) {
-          setError(msg);
-          throw err;
-        }
-        // Offline Tier 0 fallback when Auth emulator is not running
-        const cleanName = displayName.trim().slice(0, 50) || email.split("@")[0] || "Tourist";
-        const fallbackSession: AuthTokenSession = {
-          uid: `email_${Date.now()}`,
-          idToken: "offline-email-token",
-          authProvider: "email",
-          email: email.trim(),
-          displayName: cleanName,
-        };
-        setStoredAuthSession(fallbackSession);
-        setSession(fallbackSession);
-        setUser({
-          uid: fallbackSession.uid,
-          role: "tourist",
-          display_name: cleanName,
-          auth_provider: "email",
-          preferred_language: preferredLanguage,
-          created_at: new Date().toISOString(),
-          last_login: new Date().toISOString(),
-        });
+        const msg = err instanceof Error ? err.message : "LOGIN_FAILED";
+        setError(msg);
+        throw err;
       } finally {
         setLoading(false);
       }
@@ -197,49 +267,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signInWithEmail = useCallback(
     async (email: string, password: string, preferredLanguage: Locale = "bn") => {
-      setLoading(true);
-      setError(null);
-      try {
-        const newSession = await signInWithEmailViaAuth(email, password);
-        setSession(newSession);
-        const profile = await fetchSyncedProfile(newSession, preferredLanguage);
-        setUser(profile);
-      } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : "";
-        if (
-          msg.includes("INVALID_PASSWORD") ||
-          msg.includes("EMAIL_NOT_FOUND") ||
-          msg.includes("INVALID_LOGIN_CREDENTIALS") ||
-          msg.includes("USER_DISABLED")
-        ) {
-          setError(msg);
-          throw err;
-        }
-        // Offline Tier 0 fallback when Auth emulator is not running
-        const fallbackName = email.split("@")[0] || "Tourist";
-        const fallbackSession: AuthTokenSession = {
-          uid: `email_${Date.now()}`,
-          idToken: "offline-email-token",
-          authProvider: "email",
-          email: email.trim(),
-          displayName: fallbackName,
-        };
-        setStoredAuthSession(fallbackSession);
-        setSession(fallbackSession);
-        setUser({
-          uid: fallbackSession.uid,
-          role: "tourist",
-          display_name: fallbackName,
-          auth_provider: "email",
-          preferred_language: preferredLanguage,
-          created_at: new Date().toISOString(),
-          last_login: new Date().toISOString(),
-        });
-      } finally {
-        setLoading(false);
-      }
+      await signInWithContact(email, "email", password, preferredLanguage);
     },
-    [fetchSyncedProfile],
+    [signInWithContact],
   );
 
   const signInWithGoogle = useCallback(
@@ -262,7 +292,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           idToken: "offline-google-token",
           authProvider: "google",
           email: "tourist.google@example.com",
+          contactChannel: "email",
           displayName: "Google Tourist",
+          isVerified: true,
         };
         setStoredAuthSession(fallbackSession);
         setSession(fallbackSession);
@@ -326,6 +358,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // Ignore network failure on account cleanup in Tier 0 mode
       }
     }
+    setPendingVerification(null);
+    setPendingVerificationState(null);
     setStoredAuthSession(null);
     setSession(null);
     setUser(null);
@@ -345,22 +379,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [session]);
 
   const signOut = useCallback(() => {
+    setPendingVerification(null);
+    setPendingVerificationState(null);
     setStoredAuthSession(null);
     setSession(null);
     setUser(null);
     setError(null);
   }, []);
 
+  const isVerified = Boolean(user && session?.isVerified);
+
   return (
     <AuthContext.Provider
       value={{
         session,
         user,
+        isVerified,
+        pendingVerification,
         loading,
         error,
         signInAsGuest,
+        signInWithContact,
         signInWithEmail,
-        registerWithEmail,
+        initiateRegistration,
+        resendOtp,
+        cancelPendingVerification,
+        verifyRegistrationOtp,
         signInWithGoogle,
         updateProfile,
         deleteAccount,

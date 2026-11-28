@@ -6,6 +6,7 @@ import { AuthProvider } from "@/context/AuthProvider";
 import { Navbar } from "@/components/layout/Navbar";
 import { BottomTabs } from "@/components/layout/BottomTabs";
 import { Footer } from "@/components/layout/Footer";
+import { RouteGuard } from "@/components/layout/RouteGuard";
 
 const plusJakartaSans = Plus_Jakarta_Sans({
   variable: "--font-plus-jakarta-sans",
@@ -47,7 +48,9 @@ export default function RootLayout({
         <LocaleProvider>
           <AuthProvider>
             <Navbar />
-            <div className="flex-1">{children}</div>
+            <div className="flex-1">
+              <RouteGuard>{children}</RouteGuard>
+            </div>
             <Footer />
             <BottomTabs />
           </AuthProvider>

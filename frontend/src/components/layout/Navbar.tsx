@@ -1,12 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import {
   Compass,
   Hotel,
+  LayoutDashboard,
   LogIn,
+  LogOut,
   MapPin,
   MessageSquare,
   Moon,
@@ -22,14 +24,17 @@ import { useLocale } from "@/context/LocaleProvider";
 import { useAuth } from "@/context/AuthProvider";
 
 function isRouteActive(pathname: string, href: string): boolean {
-  if (href === "/") return pathname === "/";
-  return pathname === href || pathname.startsWith(`${href}/`);
+  const cleanPath = pathname.replace(/\/+$/, "") || "/";
+  const cleanHref = href.replace(/\/+$/, "") || "/";
+  if (cleanHref === "/") return cleanPath === "/";
+  return cleanPath === cleanHref || cleanPath.startsWith(`${cleanHref}/`);
 }
 
 export function Navbar() {
   const pathname = usePathname();
-  const { messages, locale, t } = useLocale();
-  const { user, loading, signInAsGuest, signOut } = useAuth();
+  const router = useRouter();
+  const { messages, t } = useLocale();
+  const { user, isVerified, signOut } = useAuth();
   const [darkMode, setDarkMode] = useState(false);
 
   const toggleDarkMode = () => {
@@ -39,11 +44,16 @@ export function Navbar() {
     setDarkMode(next);
   };
 
+  const handleSignOut = () => {
+    signOut();
+    router.replace("/");
+  };
+
   const navItems = [
     {
-      href: "/",
-      label: messages.nav.home,
-      icon: Compass,
+      href: "/dashboard",
+      label: t("ড্যাশবোর্ড", "Dashboard"),
+      icon: LayoutDashboard,
       activeClass:
         "bg-feature-home-tint text-feature-home border-feature-home-border font-semibold shadow-2xs dark:text-teal-300",
     },
@@ -107,25 +117,12 @@ export function Navbar() {
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4">
         <div className="flex items-center gap-5">
           <Link
-            href="/"
+            href={isVerified ? "/dashboard" : "/"}
             className="group flex items-center gap-2.5 text-base font-bold tracking-tight text-foreground sm:text-lg"
             aria-label="পথসাথী | PothSathi Home"
           >
             <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-xs transition-colors group-hover:bg-primary-hover">
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className="h-5 w-5"
-                aria-hidden="true"
-              >
-                <path d="M12 2a5 5 0 0 0-5 5c0 3.5 5 9 5 9s5-5.5 5-9a5 5 0 0 0-5-5Z" />
-                <circle cx="12" cy="7" r="1.75" />
-                <path d="M2 19.5c1.5-1 3.5-1 5 0s3.5 1 5 0 3.5-1 5 0 3.5 1 5 0" />
-              </svg>
+              <Compass className="h-5 w-5" aria-hidden="true" />
             </span>
             <span className="flex items-center gap-1.5 whitespace-nowrap">
               <span className="text-primary dark:text-teal-400">পথসাথী</span>
@@ -134,31 +131,34 @@ export function Navbar() {
             </span>
           </Link>
 
-          <nav className="hidden lg:flex items-center gap-1" aria-label="Main navigation">
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              const isActive = isRouteActive(pathname, item.href);
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  aria-current={isActive ? "page" : undefined}
-                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium transition-all ${
-                    item.urgent
-                      ? isActive
-                        ? item.activeClass
-                        : "border-transparent bg-feature-emergency text-white shadow-xs hover:bg-feature-emergency-hover"
-                      : isActive
-                        ? item.activeClass
-                        : "border-transparent text-muted-foreground hover:bg-muted hover:text-foreground"
-                  }`}
-                >
-                  <Icon className="h-4 w-4" />
-                  <span>{item.label}</span>
-                </Link>
-              );
-            })}
-          </nav>
+          {/* Strictly show inner app navigation links ONLY when authenticated and verified */}
+          {isVerified && (
+            <nav className="hidden lg:flex items-center gap-1" aria-label="Main navigation">
+              {navItems.map((item) => {
+                const Icon = item.icon;
+                const isActive = isRouteActive(pathname, item.href);
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    aria-current={isActive ? "page" : undefined}
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium transition-all ${
+                      item.urgent
+                        ? isActive
+                          ? item.activeClass
+                          : "border-transparent bg-feature-emergency text-white shadow-xs hover:bg-feature-emergency-hover"
+                        : isActive
+                          ? item.activeClass
+                          : "border-transparent text-muted-foreground hover:bg-muted hover:text-foreground"
+                    }`}
+                  >
+                    <Icon className="h-4 w-4" />
+                    <span>{item.label}</span>
+                  </Link>
+                );
+              })}
+            </nav>
+          )}
         </div>
 
         <div className="flex items-center gap-2">
@@ -179,7 +179,7 @@ export function Navbar() {
 
           <LangToggle />
 
-          {user ? (
+          {isVerified && user ? (
             <div className="flex items-center gap-1.5">
               <Link
                 href="/auth"
@@ -187,7 +187,7 @@ export function Navbar() {
                 className="inline-flex items-center gap-1.5 rounded-full border border-feature-home-border bg-feature-home-tint px-3 py-1 text-xs font-semibold text-feature-home hover:bg-feature-home hover:text-white transition-colors dark:text-teal-300"
               >
                 <UserCheck className="h-3.5 w-3.5" />
-                <span className="max-w-[110px] truncate">
+                <span className="max-w-[120px] truncate">
                   {user.display_name || messages.auth.guest}
                 </span>
                 {user.role === "admin" && (
@@ -196,34 +196,29 @@ export function Navbar() {
                   </span>
                 )}
               </Link>
-              <Button type="button" variant="ghost" size="sm" onClick={signOut}>
-                {messages.auth.signOut}
-              </Button>
-            </div>
-          ) : (
-            <div className="flex items-center gap-1.5">
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
-                disabled={loading}
-                onClick={() => signInAsGuest(locale)}
-                data-testid="guest-login-btn"
-                className="hidden sm:inline-flex border-feature-home-border text-feature-home hover:bg-feature-home-tint dark:text-teal-300"
+                onClick={handleSignOut}
+                data-testid="navbar-logout-btn"
+                className="gap-1 border-feature-emergency-border text-feature-emergency hover:bg-feature-emergency hover:text-white"
               >
-                {messages.auth.signInGuest}
+                <LogOut className="h-3.5 w-3.5" />
+                <span>{messages.auth.signOut}</span>
               </Button>
-              <Link href="/auth" data-testid="navbar-login-link">
-                <Button
-                  type="button"
-                  size="sm"
-                  className="gap-1.5 bg-primary text-primary-foreground hover:bg-primary-hover"
-                >
-                  <LogIn className="h-3.5 w-3.5" />
-                  <span>{messages.nav.auth}</span>
-                </Button>
-              </Link>
             </div>
+          ) : (
+            <Link href="/auth" data-testid="navbar-login-link">
+              <Button
+                type="button"
+                size="sm"
+                className="gap-1.5 bg-primary text-primary-foreground hover:bg-primary-hover"
+              >
+                <LogIn className="h-3.5 w-3.5" />
+                <span>{messages.nav.auth}</span>
+              </Button>
+            </Link>
           )}
         </div>
       </div>

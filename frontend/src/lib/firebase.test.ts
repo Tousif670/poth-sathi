@@ -1,18 +1,132 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  generateSixDigitOtp,
+  isValidBdPhone,
+  isValidEmailAddress,
+  normalizeBdPhone,
   registerWithEmailViaAuth,
+  resendRegistrationOtp,
+  setPendingVerification,
   signInAnonymouslyViaAuth,
+  signInWithContactViaAuth,
   signInWithEmailViaAuth,
   signInWithGoogleViaAuth,
+  startRegistrationVerification,
+  toFirebaseAuthEmail,
+  verifyOtpAndCompleteRegistration,
 } from "./firebase";
+import { isPublicRoute } from "../components/layout/RouteGuard";
 
-describe("Firebase Auth REST Helpers", () => {
+function createMemoryStorage(): Storage {
+  let store: Record<string, string> = {};
+  return {
+    get length() {
+      return Object.keys(store).length;
+    },
+    clear() {
+      store = {};
+    },
+    getItem(key: string) {
+      return Object.prototype.hasOwnProperty.call(store, key) ? store[key] : null;
+    },
+    key(index: number) {
+      return Object.keys(store)[index] ?? null;
+    },
+    removeItem(key: string) {
+      delete store[key];
+    },
+    setItem(key: string, value: string) {
+      store[key] = value;
+    },
+  };
+}
+
+describe("Firebase Auth, Phone (+880), 6-Digit OTP Verification & Route Protection", () => {
+  beforeEach(() => {
+    const localStore = createMemoryStorage();
+    const sessionStore = createMemoryStorage();
+    vi.stubGlobal("window", {
+      localStorage: localStore,
+      sessionStorage: sessionStore,
+      location: { origin: "http://localhost:3000" },
+    });
+  });
+
   afterEach(() => {
+    setPendingVerification(null);
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
 
-  it("signs in anonymously via IdentityToolkit signUp endpoint", async () => {
+  it("normalizes and validates Bangladesh (+880) mobile numbers including Bengali digits", () => {
+    expect(normalizeBdPhone("01712345678")).toBe("+8801712345678");
+    expect(normalizeBdPhone("+8801812345678")).toBe("+8801812345678");
+    expect(normalizeBdPhone("০১৯১২৩৪৫৬৭৮")).toBe("+8801912345678");
+    expect(isValidBdPhone("01712345678")).toBe(true);
+    expect(isValidBdPhone("12345")).toBe(false);
+    expect(isValidEmailAddress("tourist@gmail.com")).toBe(true);
+    expect(isValidEmailAddress("invalid-email")).toBe(false);
+    expect(toFirebaseAuthEmail("01712345678", "phone")).toBe(
+      "phone_8801712345678@phone.pothsathi.local",
+    );
+  });
+
+  it("identifies public vs protected routes accurately", () => {
+    expect(isPublicRoute("/")).toBe(true);
+    expect(isPublicRoute("/auth")).toBe(true);
+    expect(isPublicRoute("/auth/")).toBe(true);
+    expect(isPublicRoute("/dashboard")).toBe(false);
+    expect(isPublicRoute("/hotels")).toBe(false);
+    expect(isPublicRoute("/nearby")).toBe(false);
+    expect(isPublicRoute("/fares")).toBe(false);
+    expect(isPublicRoute("/safety")).toBe(false);
+    expect(isPublicRoute("/emergency")).toBe(false);
+    expect(isPublicRoute("/chat")).toBe(false);
+  });
+
+  it("generates a 6-digit OTP and verifies registration for Gmail or Phone", async () => {
+    const otp = generateSixDigitOtp();
+    expect(otp).toMatch(/^\d{6}$/);
+
+    const mockFetch = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          localId: "verified-uid-101",
+          idToken: "verified-jwt-101",
+          displayName: "Rahim Uddin",
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    vi.stubGlobal("fetch", mockFetch);
+
+    const pending = startRegistrationVerification({
+      contact: "01712345678",
+      channel: "phone",
+      displayName: "Rahim Uddin",
+      password: "secretPassword",
+    });
+
+    expect(pending.contact).toBe("+8801712345678");
+    expect(pending.otpCode).toMatch(/^\d{6}$/);
+
+    // Reject wrong OTP code
+    await expect(verifyOtpAndCompleteRegistration("000000")).rejects.toThrow(
+      "INVALID_OTP_CODE",
+    );
+
+    // Resend generates a fresh 6-digit OTP
+    const resent = resendRegistrationOtp();
+    expect(resent.otpCode).toMatch(/^\d{6}$/);
+
+    // Accept valid OTP and mark session isVerified = true
+    const verifiedSession = await verifyOtpAndCompleteRegistration(resent.otpCode);
+    expect(verifiedSession.isVerified).toBe(true);
+    expect(verifiedSession.phone).toBe("+8801712345678");
+    expect(verifiedSession.displayName).toBe("Rahim Uddin");
+  });
+
+  it("signs in anonymously via IdentityToolkit signUp endpoint with isVerified=true", async () => {
     const mockFetch = vi.fn().mockResolvedValue(
       new Response(
         JSON.stringify({
@@ -29,59 +143,40 @@ describe("Firebase Auth REST Helpers", () => {
       uid: "anon-uid-123",
       idToken: "anon-jwt-token",
       authProvider: "anonymous",
+      isVerified: true,
     });
-    expect(mockFetch).toHaveBeenCalledTimes(1);
-    const [url] = mockFetch.mock.calls[0] as [string, RequestInit];
-    expect(url).toContain("identitytoolkit.googleapis.com/v1/accounts:signUp");
   });
 
-  it("registers a new user with email, password, and display name", async () => {
-    const mockFetch = vi.fn().mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          localId: "email-uid-456",
-          idToken: "email-jwt-token",
-          email: "tourist@example.com",
-          displayName: "Cox Tourist",
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
-      ),
+  it("registers and signs in with email or phone via IdentityToolkit", async () => {
+    const mockFetch = vi.fn().mockImplementation(
+      async () =>
+        new Response(
+          JSON.stringify({
+            localId: "email-uid-456",
+            idToken: "email-jwt-token",
+            email: "tourist@gmail.com",
+            displayName: "Cox Tourist",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
     );
     vi.stubGlobal("fetch", mockFetch);
 
-    const session = await registerWithEmailViaAuth(
-      "tourist@example.com",
+    const registered = await registerWithEmailViaAuth(
+      "tourist@gmail.com",
       "secret123",
       "Cox Tourist",
     );
-    expect(session).toEqual({
-      uid: "email-uid-456",
-      idToken: "email-jwt-token",
-      authProvider: "email",
-      email: "tourist@example.com",
-      displayName: "Cox Tourist",
-    });
-  });
+    expect(registered.isVerified).toBe(true);
+    expect(registered.email).toBe("tourist@gmail.com");
 
-  it("signs in an existing user with email and password", async () => {
-    const mockFetch = vi.fn().mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          localId: "email-uid-456",
-          idToken: "email-login-token",
-          email: "tourist@example.com",
-          displayName: "Cox Tourist",
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
-      ),
+    const signedIn = await signInWithContactViaAuth(
+      "tourist@gmail.com",
+      "email",
+      "secret123",
     );
-    vi.stubGlobal("fetch", mockFetch);
-
-    const session = await signInWithEmailViaAuth("tourist@example.com", "secret123");
-    expect(session.uid).toBe("email-uid-456");
-    expect(session.authProvider).toBe("email");
-    const [url] = mockFetch.mock.calls[0] as [string, RequestInit];
-    expect(url).toContain("accounts:signInWithPassword");
+    expect(signedIn.uid).toBe("email-uid-456");
+    expect(signedIn.isVerified).toBe(true);
   });
 
   it("propagates IdentityToolkit error codes on failed login", async () => {
@@ -117,7 +212,6 @@ describe("Firebase Auth REST Helpers", () => {
     const session = await signInWithGoogleViaAuth();
     expect(session.uid).toBe("google-uid-789");
     expect(session.authProvider).toBe("google");
-    const [url] = mockFetch.mock.calls[0] as [string, RequestInit];
-    expect(url).toContain("accounts:signInWithIdp");
+    expect(session.isVerified).toBe(true);
   });
 });

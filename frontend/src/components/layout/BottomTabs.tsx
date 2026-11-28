@@ -2,23 +2,40 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Compass, Hotel, MapPin, MessageSquare, PhoneCall, ShieldAlert, TrainFront } from "lucide-react";
+import {
+  Hotel,
+  LayoutDashboard,
+  MapPin,
+  MessageSquare,
+  PhoneCall,
+  ShieldAlert,
+  TrainFront,
+} from "lucide-react";
 import { useLocale } from "@/context/LocaleProvider";
+import { useAuth } from "@/context/AuthProvider";
 
 function isRouteActive(pathname: string, href: string): boolean {
-  if (href === "/") return pathname === "/";
-  return pathname === href || pathname.startsWith(`${href}/`);
+  const cleanPath = pathname.replace(/\/+$/, "") || "/";
+  const cleanHref = href.replace(/\/+$/, "") || "/";
+  if (cleanHref === "/") return cleanPath === "/";
+  return cleanPath === cleanHref || cleanPath.startsWith(`${cleanHref}/`);
 }
 
 export function BottomTabs() {
   const pathname = usePathname();
-  const { messages } = useLocale();
+  const { messages, t } = useLocale();
+  const { isVerified } = useAuth();
+
+  // Hide mobile feature tab bar on the 1st page (unauthenticated Landing / Login gate)
+  if (!isVerified) {
+    return null;
+  }
 
   const tabs = [
     {
-      href: "/",
-      label: messages.nav.home,
-      icon: Compass,
+      href: "/dashboard",
+      label: t("হাব", "Hub"),
+      icon: LayoutDashboard,
       activeClass: "bg-feature-home-tint text-feature-home font-semibold dark:text-teal-300",
     },
     {
