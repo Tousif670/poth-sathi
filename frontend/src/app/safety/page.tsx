@@ -40,6 +40,8 @@ export default function SafetyPage() {
   const [zones, setZones] = useState<StaticBeachStatus[]>([]);
   const [advisories, setAdvisories] = useState<BackendAdvisoryItem[]>([]);
   const [isTier0Fallback, setIsTier0Fallback] = useState(false);
+  const [isLoadingTier0, setIsLoadingTier0] = useState<boolean>(false);
+  const [tier0Error, setTier0Error] = useState<boolean>(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -63,10 +65,15 @@ export default function SafetyPage() {
         }));
         setZones(mapped);
         setIsTier0Fallback(false);
+        setTier0Error(false);
       })
       .catch(async () => {
         if (controller.signal.aborted) return;
-        const staticZones = await loadTier0Json<StaticBeachStatus>("beach_status.json");
+        setIsLoadingTier0(true);
+        const staticZones = await loadTier0Json<StaticBeachStatus>("beach_status.json").catch(
+          () => [] as StaticBeachStatus[],
+        );
+        if (controller.signal.aborted) return;
         const nowMs = Date.now();
         setZones(
           staticZones.map((z) => {
@@ -75,6 +82,8 @@ export default function SafetyPage() {
           }),
         );
         setIsTier0Fallback(true);
+        setTier0Error(staticZones.length === 0);
+        setIsLoadingTier0(false);
       });
 
     apiFetch<{ items: BackendAdvisoryItem[] }>(`/safety/advisories?lang=${locale}`, {
@@ -134,6 +143,29 @@ export default function SafetyPage() {
           </Link>
         </div>
       </section>
+
+      {isLoadingTier0 && (
+        <div
+          role="status"
+          className="rounded-xl border border-feature-safety-border bg-feature-safety-tint/40 p-4 text-sm text-muted-foreground"
+        >
+          {t("সৈকত নিরাপত্তা তথ্য লোড হচ্ছে...", "Loading offline beach safety status...")}
+        </div>
+      )}
+
+      {!isLoadingTier0 && tier0Error && (
+        <div
+          role="alert"
+          className="rounded-xl border border-feature-emergency-border bg-feature-emergency-tint/60 p-4 text-sm text-foreground"
+        >
+          <p className="font-semibold text-feature-emergency dark:text-red-300">
+            {t(
+              "তথ্য লোড করা সম্ভব হয়নি, জরুরি প্রয়োজনে সরাসরি ৯৯৯-এ কল করুন",
+              "Could not load offline snapshot; call 999 directly in an emergency",
+            )}
+          </p>
+        </div>
+      )}
 
       <div className="grid gap-4 sm:grid-cols-3">
         {zones.map((zone) => (

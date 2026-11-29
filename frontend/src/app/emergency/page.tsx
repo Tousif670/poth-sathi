@@ -27,12 +27,38 @@ export default function EmergencyPage() {
   const { locale, messages, t } = useLocale();
   const { session } = useAuth();
   const [contacts, setContacts] = useState<StaticEmergencyContact[]>([]);
+  const [isLoadingTier0, setIsLoadingTier0] = useState<boolean>(true);
+  const [tier0Error, setTier0Error] = useState<boolean>(false);
   const [sosResult, setSosResult] = useState<SOSResponse | null>(null);
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    loadTier0Json<StaticEmergencyContact>("emergency.json").then(setContacts);
+    let isMounted = true;
+
+    loadTier0Json<StaticEmergencyContact>("emergency.json")
+      .then((loaded) => {
+        if (!isMounted) {
+          return;
+        }
+        setContacts(loaded);
+        setTier0Error(loaded.length === 0);
+      })
+      .catch(() => {
+        if (isMounted) {
+          setContacts([]);
+          setTier0Error(true);
+        }
+      })
+      .finally(() => {
+        if (isMounted) {
+          setIsLoadingTier0(false);
+        }
+      });
+
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
   const handleTriggerSOS = async () => {
@@ -167,6 +193,31 @@ export default function EmergencyPage() {
           </div>
         )}
       </section>
+
+      {isLoadingTier0 && (
+        <div
+          role="status"
+          data-testid="emergency-tier0-loading"
+          className="rounded-xl border border-feature-emergency-border bg-feature-emergency-tint/40 p-4 text-sm text-muted-foreground"
+        >
+          {t("জরুরি নম্বরসমূহ লোড হচ্ছে...", "Loading emergency contact numbers...")}
+        </div>
+      )}
+
+      {!isLoadingTier0 && (tier0Error || contacts.length === 0) && (
+        <div
+          role="alert"
+          data-testid="emergency-tier0-error"
+          className="rounded-xl border border-feature-emergency-border bg-feature-emergency-tint/70 p-4 text-sm text-foreground"
+        >
+          <p className="font-semibold text-feature-emergency dark:text-red-300">
+            {t(
+              "তথ্য লোড করা সম্ভব হয়নি, জরুরি প্রয়োজনে সরাসরি ৯৯৯-এ কল করুন",
+              "Could not load offline snapshot; call 999 directly in an emergency",
+            )}
+          </p>
+        </div>
+      )}
 
       <div className="grid gap-4 sm:grid-cols-2">
         {contacts.map((contact) => {

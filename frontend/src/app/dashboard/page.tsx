@@ -96,14 +96,51 @@ export default function DashboardPage() {
   const [attempt, setAttempt] = useState(0);
   const [tier0Beaches, setTier0Beaches] = useState<StaticBeachStatus[]>([]);
   const [tier0Contacts, setTier0Contacts] = useState<StaticEmergencyContact[]>([]);
+  const [isLoadingTier0, setIsLoadingTier0] = useState<boolean>(true);
+  const [tier0Error, setTier0Error] = useState<boolean>(false);
   const [weatherTide, setWeatherTide] = useState<CoastalWeatherTideState>(
     TIER0_COASTAL_WEATHER_TIDE,
   );
   const [showSystemInfo, setShowSystemInfo] = useState(false);
 
   useEffect(() => {
-    loadTier0Json<StaticBeachStatus>("beach_status.json").then(setTier0Beaches);
-    loadTier0Json<StaticEmergencyContact>("emergency.json").then(setTier0Contacts);
+    let isMounted = true;
+
+    const beachesPromise = loadTier0Json<StaticBeachStatus>("beach_status.json").catch(
+      () => [] as StaticBeachStatus[],
+    );
+    const contactsPromise = loadTier0Json<StaticEmergencyContact>("emergency.json").catch(
+      () => [] as StaticEmergencyContact[],
+    );
+
+    Promise.allSettled([beachesPromise, contactsPromise])
+      .then(([beachesResult, contactsResult]) => {
+        if (!isMounted) {
+          return;
+        }
+        const loadedBeaches =
+          beachesResult.status === "fulfilled" ? beachesResult.value : [];
+        const loadedContacts =
+          contactsResult.status === "fulfilled" ? contactsResult.value : [];
+
+        setTier0Beaches(loadedBeaches);
+        setTier0Contacts(loadedContacts);
+        setTier0Error(loadedBeaches.length === 0 && loadedContacts.length === 0);
+      })
+      .catch(() => {
+        if (isMounted) {
+          setTier0Error(true);
+        }
+      })
+      .finally(() => {
+        if (isMounted) {
+          setIsLoadingTier0(false);
+        }
+      });
+
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -461,33 +498,63 @@ export default function DashboardPage() {
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3 pt-4">
-            {tier0Beaches.map((zone) => (
+            {isLoadingTier0 && (
               <div
-                key={zone.zone_id}
-                className="flex items-center justify-between rounded-xl border border-border bg-background/60 p-3 text-sm"
+                role="status"
+                data-testid="tier0-loading"
+                className="rounded-xl border border-feature-safety-border/60 bg-feature-safety-tint/30 p-3.5 text-xs text-muted-foreground"
               >
-                <div>
-                  <p className="font-semibold text-foreground">
-                    {pickLocalized(zone.zone_name, locale)}
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    {pickLocalized(zone.note, locale)}
-                  </p>
-                </div>
-                <span
-                  className={`rounded-full px-3 py-0.5 text-xs font-bold uppercase ${
-                    zone.flag_colour === "green"
-                      ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200"
-                      : zone.flag_colour === "yellow"
-                        ? "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200"
-                        : "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-200"
-                  }`}
-                >
-                  {zone.flag_colour}
-                </span>
+                {t(
+                  "সৈকত নিরাপত্তা ও জরুরি তথ্য লোড হচ্ছে...",
+                  "Loading offline beach status & emergency snapshot...",
+                )}
               </div>
-            ))}
-            {tier0Contacts.length > 0 && (
+            )}
+
+            {!isLoadingTier0 &&
+              tier0Beaches.map((zone) => (
+                <div
+                  key={zone.zone_id}
+                  className="flex items-center justify-between rounded-xl border border-border bg-background/60 p-3 text-sm"
+                >
+                  <div>
+                    <p className="font-semibold text-foreground">
+                      {pickLocalized(zone.zone_name, locale)}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {pickLocalized(zone.note, locale)}
+                    </p>
+                  </div>
+                  <span
+                    className={`rounded-full px-3 py-0.5 text-xs font-bold uppercase ${
+                      zone.flag_colour === "green"
+                        ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200"
+                        : zone.flag_colour === "yellow"
+                          ? "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200"
+                          : "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-200"
+                    }`}
+                  >
+                    {zone.flag_colour}
+                  </span>
+                </div>
+              ))}
+
+            {!isLoadingTier0 && (tier0Error || tier0Beaches.length === 0) && (
+              <div
+                role="alert"
+                data-testid="tier0-fallback-error"
+                className="rounded-xl border border-feature-emergency-border bg-feature-emergency-tint/60 p-3.5 text-xs text-foreground"
+              >
+                <p className="font-semibold text-feature-emergency dark:text-red-300">
+                  {t(
+                    "তথ্য লোড করা সম্ভব হয়নি, জরুরি প্রয়োজনে সরাসরি ৯৯৯-এ কল করুন",
+                    "Could not load offline snapshot; call 999 directly in an emergency",
+                  )}
+                </p>
+              </div>
+            )}
+
+            {!isLoadingTier0 && tier0Contacts.length > 0 && (
               <p className="text-xs text-muted-foreground pt-1">
                 {t("জরুরি হটলাইন:", "Emergency Hotline:")}{" "}
                 <strong className="text-feature-emergency">

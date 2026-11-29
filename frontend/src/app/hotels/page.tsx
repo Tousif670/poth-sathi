@@ -71,6 +71,8 @@ export default function HotelsPage() {
   const [filters, setFilters] = useState<HotelFilterState>(DEFAULT_FILTERS);
   const [hotels, setHotels] = useState<StaticHotel[]>([]);
   const [isTier0Fallback, setIsTier0Fallback] = useState(false);
+  const [isLoadingTier0, setIsLoadingTier0] = useState<boolean>(false);
+  const [tier0Error, setTier0Error] = useState<boolean>(false);
   const [selectedHotel, setSelectedHotel] = useState<StaticHotel | null>(null);
   const [reviewComment, setReviewComment] = useState("");
   const [reviewRating, setReviewRating] = useState(5);
@@ -166,12 +168,19 @@ export default function HotelsPage() {
         }));
         setHotels(mapped);
         setIsTier0Fallback(false);
+        setTier0Error(false);
       })
       .catch(async () => {
         if (controller.signal.aborted) return;
-        const staticHotels = await loadTier0Json<StaticHotel>("hotels.json");
+        setIsLoadingTier0(true);
+        const staticHotels = await loadTier0Json<StaticHotel>("hotels.json").catch(
+          () => [] as StaticHotel[],
+        );
+        if (controller.signal.aborted) return;
         setHotels(staticHotels);
         setIsTier0Fallback(true);
+        setTier0Error(staticHotels.length === 0);
+        setIsLoadingTier0(false);
       });
 
     return () => controller.abort();
@@ -226,6 +235,29 @@ export default function HotelsPage() {
         onChange={setFilters}
         onReset={() => setFilters(DEFAULT_FILTERS)}
       />
+
+      {isLoadingTier0 && (
+        <div
+          role="status"
+          className="rounded-xl border border-feature-hotels-border bg-feature-hotels-tint/40 p-4 text-sm text-muted-foreground"
+        >
+          {t("হোটেল তথ্য লোড হচ্ছে...", "Loading offline hotel snapshot...")}
+        </div>
+      )}
+
+      {!isLoadingTier0 && tier0Error && (
+        <div
+          role="alert"
+          className="rounded-xl border border-feature-emergency-border bg-feature-emergency-tint/60 p-4 text-sm text-foreground"
+        >
+          <p className="font-semibold text-feature-emergency dark:text-red-300">
+            {t(
+              "তথ্য লোড করা সম্ভব হয়নি, জরুরি প্রয়োজনে সরাসরি ৯৯৯-এ কল করুন",
+              "Could not load offline snapshot; call 999 directly in an emergency",
+            )}
+          </p>
+        </div>
+      )}
 
       <div className="flex items-center justify-between text-xs text-muted-foreground">
         <span className="inline-flex items-center gap-1.5 rounded-full border border-feature-hotels-border bg-feature-hotels-tint px-3 py-1 font-medium text-feature-hotels dark:text-indigo-300">

@@ -39,6 +39,8 @@ export default function NearbyPage() {
   const [category, setCategory] = useState<NearbyCategoryFilter>("all");
   const [places, setPlaces] = useState<StaticPlace[]>([]);
   const [isTier0Fallback, setIsTier0Fallback] = useState(false);
+  const [isLoadingTier0, setIsLoadingTier0] = useState<boolean>(false);
+  const [tier0Error, setTier0Error] = useState<boolean>(false);
   const [selectedPlace, setSelectedPlace] = useState<StaticPlace | null>(null);
 
   useEffect(() => {
@@ -75,13 +77,20 @@ export default function NearbyPage() {
         setPlaces(mapped);
         setSelectedPlace(mapped[0] ?? null);
         setIsTier0Fallback(false);
+        setTier0Error(false);
       })
       .catch(async () => {
         if (controller.signal.aborted) return;
-        const staticPlaces = await loadTier0Json<StaticPlace>("places.json");
+        setIsLoadingTier0(true);
+        const staticPlaces = await loadTier0Json<StaticPlace>("places.json").catch(
+          () => [] as StaticPlace[],
+        );
+        if (controller.signal.aborted) return;
         setPlaces(staticPlaces);
         setSelectedPlace(staticPlaces[0] ?? null);
         setIsTier0Fallback(true);
+        setTier0Error(staticPlaces.length === 0);
+        setIsLoadingTier0(false);
       });
 
     return () => controller.abort();
@@ -124,6 +133,29 @@ export default function NearbyPage() {
       </section>
 
       <CategoryChips selected={category} onSelect={setCategory} />
+
+      {isLoadingTier0 && (
+        <div
+          role="status"
+          className="rounded-xl border border-feature-nearby-border bg-feature-nearby-tint/40 p-4 text-sm text-muted-foreground"
+        >
+          {t("কাছাকাছি স্থানের তথ্য লোড হচ্ছে...", "Loading offline nearby places snapshot...")}
+        </div>
+      )}
+
+      {!isLoadingTier0 && tier0Error && (
+        <div
+          role="alert"
+          className="rounded-xl border border-feature-emergency-border bg-feature-emergency-tint/60 p-4 text-sm text-foreground"
+        >
+          <p className="font-semibold text-feature-emergency dark:text-red-300">
+            {t(
+              "তথ্য লোড করা সম্ভব হয়নি, জরুরি প্রয়োজনে সরাসরি ৯৯৯-এ কল করুন",
+              "Could not load offline snapshot; call 999 directly in an emergency",
+            )}
+          </p>
+        </div>
+      )}
 
       <NearbyMap
         places={filteredPlaces}

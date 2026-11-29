@@ -70,16 +70,37 @@ export interface StaticEmergencyContact {
   status: string;
 }
 
-export async function loadTier0Json<T>(filename: string): Promise<T[]> {
+export async function loadTier0Json<T>(
+  filename: string,
+  fallback: T[] = [],
+): Promise<T[]> {
   const basePath = process.env.NEXT_PUBLIC_BASE_PATH?.replace(/\/+$/, "") || "";
+  const url = `${basePath}/static/${filename}`;
   try {
-    const response = await fetch(`${basePath}/static/${filename}`);
+    const response = await fetch(url);
     if (!response.ok) {
-      return [];
+      if (process.env.NODE_ENV !== "production") {
+        console.warn(
+          `[Tier0] Failed to fetch ${url} (HTTP ${response.status} ${response.statusText})`,
+        );
+      }
+      return fallback;
     }
     const data: unknown = await response.json();
-    return Array.isArray(data) ? (data as T[]) : [];
-  } catch {
-    return [];
+    if (!Array.isArray(data)) {
+      if (process.env.NODE_ENV !== "production") {
+        console.warn(`[Tier0] Expected JSON array from ${url}, received non-array payload`);
+      }
+      return fallback;
+    }
+    return data as T[];
+  } catch (error: unknown) {
+    if (process.env.NODE_ENV !== "production") {
+      console.warn(
+        `[Tier0] Error loading or parsing ${url}:`,
+        error instanceof Error ? error.message : "Unknown error",
+      );
+    }
+    return fallback;
   }
 }

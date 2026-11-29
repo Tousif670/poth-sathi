@@ -35,6 +35,8 @@ export default function FaresPage() {
   const { locale, messages, t } = useLocale();
   const [routes, setRoutes] = useState<StaticTransportRoute[]>([]);
   const [isTier0Fallback, setIsTier0Fallback] = useState(false);
+  const [isLoadingTier0, setIsLoadingTier0] = useState<boolean>(false);
+  const [tier0Error, setTier0Error] = useState<boolean>(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -61,12 +63,19 @@ export default function FaresPage() {
         }));
         setRoutes(mapped);
         setIsTier0Fallback(false);
+        setTier0Error(false);
       })
       .catch(async () => {
         if (controller.signal.aborted) return;
-        const staticRoutes = await loadTier0Json<StaticTransportRoute>("fares.json");
+        setIsLoadingTier0(true);
+        const staticRoutes = await loadTier0Json<StaticTransportRoute>("fares.json").catch(
+          () => [] as StaticTransportRoute[],
+        );
+        if (controller.signal.aborted) return;
         setRoutes(staticRoutes);
         setIsTier0Fallback(true);
+        setTier0Error(staticRoutes.length === 0);
+        setIsLoadingTier0(false);
       });
 
     return () => controller.abort();
@@ -102,6 +111,29 @@ export default function FaresPage() {
           </span>
         )}
       </section>
+
+      {isLoadingTier0 && (
+        <div
+          role="status"
+          className="rounded-xl border border-feature-fares-border bg-feature-fares-tint/40 p-4 text-sm text-muted-foreground"
+        >
+          {t("ভাড়ার তালিকা লোড হচ্ছে...", "Loading offline fare snapshot...")}
+        </div>
+      )}
+
+      {!isLoadingTier0 && tier0Error && (
+        <div
+          role="alert"
+          className="rounded-xl border border-feature-emergency-border bg-feature-emergency-tint/60 p-4 text-sm text-foreground"
+        >
+          <p className="font-semibold text-feature-emergency dark:text-red-300">
+            {t(
+              "তথ্য লোড করা সম্ভব হয়নি, জরুরি প্রয়োজনে সরাসরি ৯৯৯-এ কল করুন",
+              "Could not load offline snapshot; call 999 directly in an emergency",
+            )}
+          </p>
+        </div>
+      )}
 
       {routes.length > 0 && <FareCalculator routes={routes} />}
       <FareTable routes={routes} />
