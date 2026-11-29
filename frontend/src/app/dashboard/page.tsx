@@ -4,17 +4,26 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
+  Activity,
   ArrowRight,
+  ChevronDown,
+  ChevronUp,
+  CloudSun,
   Compass,
+  Droplets,
   Hotel,
+  Info,
   LogOut,
   MapPin,
   MessageSquare,
   PhoneCall,
   ShieldAlert,
   ShieldCheck,
+  Sunset,
   TrainFront,
   UserCheck,
+  Waves,
+  Wind,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -45,6 +54,40 @@ type HealthState =
   | { status: "ok"; data: HealthResponse }
   | { status: "error"; messageEn: string; messageBn: string };
 
+interface CoastalWeatherTideState {
+  temperatureC: number;
+  humidityPercent: number;
+  windSpeedKmh: number;
+  highTideWindowEn: string;
+  highTideWindowBn: string;
+  lowTideWindowEn: string;
+  lowTideWindowBn: string;
+  sunsetWindowEn: string;
+  sunsetWindowBn: string;
+  isLiveWeather: boolean;
+}
+
+const TIER0_COASTAL_WEATHER_TIDE: CoastalWeatherTideState = {
+  temperatureC: 28,
+  humidityPercent: 74,
+  windSpeedKmh: 14,
+  highTideWindowEn: "10:30 AM – 02:15 PM (EXAMPLE)",
+  highTideWindowBn: "সকাল 10:30 – দুপুর 02:15 (নমুনা)",
+  lowTideWindowEn: "04:45 PM – 08:30 PM (EXAMPLE)",
+  lowTideWindowBn: "বিকাল 04:45 – রাত 08:30 (নমুনা)",
+  sunsetWindowEn: "05:10 PM – 05:40 PM (Sugandha & Laboni)",
+  sunsetWindowBn: "বিকাল 05:10 – 05:40 (সুগন্ধা ও লাবণী সৈকত)",
+  isLiveWeather: false,
+};
+
+interface OpenMeteoCurrentResponse {
+  current?: {
+    temperature_2m?: number;
+    relative_humidity_2m?: number;
+    wind_speed_10m?: number;
+  };
+}
+
 export default function DashboardPage() {
   const router = useRouter();
   const { locale, messages, t } = useLocale();
@@ -53,10 +96,54 @@ export default function DashboardPage() {
   const [attempt, setAttempt] = useState(0);
   const [tier0Beaches, setTier0Beaches] = useState<StaticBeachStatus[]>([]);
   const [tier0Contacts, setTier0Contacts] = useState<StaticEmergencyContact[]>([]);
+  const [weatherTide, setWeatherTide] = useState<CoastalWeatherTideState>(
+    TIER0_COASTAL_WEATHER_TIDE,
+  );
+  const [showSystemInfo, setShowSystemInfo] = useState(false);
 
   useEffect(() => {
     loadTier0Json<StaticBeachStatus>("beach_status.json").then(setTier0Beaches);
     loadTier0Json<StaticEmergencyContact>("emergency.json").then(setTier0Contacts);
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const openMeteoUrl =
+      "https://api.open-meteo.com/v1/forecast?latitude=21.4272&longitude=92.0058&current=temperature_2m,relative_humidity_2m,wind_speed_10m&timezone=Asia%2FDhaka";
+
+    fetch(openMeteoUrl, { signal: controller.signal })
+      .then((res) => {
+        if (!res.ok) {
+          throw new Error("Weather fetch failed");
+        }
+        return res.json() as Promise<OpenMeteoCurrentResponse>;
+      })
+      .then((data) => {
+        if (controller.signal.aborted || !data?.current) {
+          return;
+        }
+        setWeatherTide((prev) => ({
+          ...prev,
+          temperatureC:
+            typeof data.current?.temperature_2m === "number"
+              ? Math.round(data.current.temperature_2m)
+              : prev.temperatureC,
+          humidityPercent:
+            typeof data.current?.relative_humidity_2m === "number"
+              ? Math.round(data.current.relative_humidity_2m)
+              : prev.humidityPercent,
+          windSpeedKmh:
+            typeof data.current?.wind_speed_10m === "number"
+              ? Math.round(data.current.wind_speed_10m)
+              : prev.windSpeedKmh,
+          isLiveWeather: true,
+        }));
+      })
+      .catch(() => {
+        // Seamlessly keep Tier 0 coastal weather & tide schedule fallback
+      });
+
+    return () => controller.abort();
   }, []);
 
   useEffect(() => {
@@ -414,67 +501,252 @@ export default function DashboardPage() {
           </CardContent>
         </Card>
 
-        <Card className="border-feature-home-border">
+        {/* Today's Weather & Tide Schedule Card */}
+        <Card className="border-feature-home-border" data-testid="weather-tide-card">
           <CardHeader className="border-b border-feature-home-border/60 bg-feature-home-tint/60">
-            <CardTitle className="text-feature-home dark:text-teal-300">
-              {t("সিস্টেম সংযোগ স্ট্যাটাস", "System Connection Status")}
-            </CardTitle>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <CardTitle className="flex items-center gap-2 text-feature-home dark:text-teal-300">
+                <CloudSun className="h-5 w-5" />
+                <span>
+                  {t(
+                    "আজকের আবহাওয়া ও জোয়ার-ভাটার সময়",
+                    "Today's Weather & Tide Schedule",
+                  )}
+                </span>
+              </CardTitle>
+              <span className="inline-flex items-center rounded-full border border-feature-home-border bg-card px-2.5 py-0.5 text-[11px] font-semibold text-feature-home dark:text-teal-300">
+                {weatherTide.isLiveWeather
+                  ? t("লাইভ আবহাওয়া + Tier 0 জোয়ার", "Live Weather + Tier 0 Tide")
+                  : t("নির্দেশক (Tier 0)", "Indicative (Tier 0)")}
+              </span>
+            </div>
             <CardDescription>
               {t(
-                "ফাস্টএপিআই ব্যাকএন্ড ও ফায়ারস্টোর সংযোগ পরীক্ষা",
-                "Checking connection to FastAPI backend",
+                "কক্সবাজার উপকূলের আবহাওয়া, জোয়ার-ভাটা ও সূর্যাস্ত দেখার সময়সূচি",
+                "Cox's Bazar coastal weather, tide timings & sunset viewing window",
               )}
             </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-4 pt-4">
-            {health.status === "loading" && (
-              <p className="text-sm text-muted-foreground">
-                {t("ব্যাকএন্ড স্ট্যাটাস পরীক্ষা করা হচ্ছে...", "Checking backend status...")}
-              </p>
-            )}
-
-            {health.status === "ok" && (
-              <div className="space-y-2 rounded-xl border border-feature-home-border bg-feature-home-tint p-3.5 text-sm text-foreground">
-                <p className="font-semibold text-feature-home dark:text-teal-300">
-                  Backend: {health.data.status}
-                </p>
-                <p>
-                  Environment:{" "}
-                  <span className="font-mono font-medium">{health.data.app_env}</span>
-                </p>
-                <p>
-                  Firestore:{" "}
-                  <span className="font-mono font-medium">{health.data.firestore}</span>
+          <CardContent className="space-y-3.5 pt-4">
+            {/* Top metrics row: Temp, Humidity, Wind */}
+            <div className="grid grid-cols-3 gap-2.5">
+              <div className="rounded-xl border border-feature-home-border/70 bg-feature-home-tint/40 p-2.5 text-center">
+                <div className="flex items-center justify-center gap-1 text-xs font-medium text-muted-foreground">
+                  <CloudSun className="h-3.5 w-3.5 text-feature-home dark:text-teal-300" />
+                  <span>{t("তাপমাত্রা", "Temp")}</span>
+                </div>
+                <p className="mt-1 text-base font-bold text-foreground sm:text-lg">
+                  {locale === "bn"
+                    ? `${toBengaliDigits(String(weatherTide.temperatureC))}°C`
+                    : `${weatherTide.temperatureC}°C`}
                 </p>
               </div>
-            )}
 
-            {health.status === "error" && (
-              <div
-                role="alert"
-                className="space-y-2 rounded-xl border border-feature-fares-border bg-feature-fares-tint p-3.5 text-sm text-foreground"
+              <div className="rounded-xl border border-feature-safety-border/70 bg-feature-safety-tint/40 p-2.5 text-center">
+                <div className="flex items-center justify-center gap-1 text-xs font-medium text-muted-foreground">
+                  <Droplets className="h-3.5 w-3.5 text-feature-safety dark:text-sky-300" />
+                  <span>{t("আর্দ্রতা", "Humidity")}</span>
+                </div>
+                <p className="mt-1 text-base font-bold text-foreground sm:text-lg">
+                  {locale === "bn"
+                    ? `${toBengaliDigits(String(weatherTide.humidityPercent))}%`
+                    : `${weatherTide.humidityPercent}%`}
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-feature-home-border/70 bg-feature-home-tint/40 p-2.5 text-center">
+                <div className="flex items-center justify-center gap-1 text-xs font-medium text-muted-foreground">
+                  <Wind className="h-3.5 w-3.5 text-feature-home dark:text-teal-300" />
+                  <span>{t("বাতাস", "Wind")}</span>
+                </div>
+                <p className="mt-1 text-base font-bold text-foreground sm:text-lg">
+                  {locale === "bn"
+                    ? `${toBengaliDigits(String(weatherTide.windSpeedKmh))} কিমি/ঘ`
+                    : `${weatherTide.windSpeedKmh} km/h`}
+                </p>
+              </div>
+            </div>
+
+            {/* Tide & Sunset schedule list */}
+            <div className="space-y-2 text-sm">
+              <div className="flex items-center justify-between rounded-xl border border-border bg-background/60 px-3 py-2.5">
+                <div className="flex items-center gap-2">
+                  <Waves className="h-4 w-4 text-feature-safety dark:text-sky-300" />
+                  <span className="font-semibold text-foreground">
+                    {t("জোয়ার (High Tide)", "High Tide")}
+                  </span>
+                </div>
+                <span className="text-xs font-medium text-muted-foreground">
+                  {locale === "bn"
+                    ? toBengaliDigits(weatherTide.highTideWindowBn)
+                    : weatherTide.highTideWindowEn}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between rounded-xl border border-border bg-background/60 px-3 py-2.5">
+                <div className="flex items-center gap-2">
+                  <Waves className="h-4 w-4 text-feature-fares dark:text-amber-300" />
+                  <span className="font-semibold text-foreground">
+                    {t("ভাটা (Low Tide)", "Low Tide")}
+                  </span>
+                </div>
+                <span className="text-xs font-medium text-muted-foreground">
+                  {locale === "bn"
+                    ? toBengaliDigits(weatherTide.lowTideWindowBn)
+                    : weatherTide.lowTideWindowEn}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between rounded-xl border border-border bg-background/60 px-3 py-2.5">
+                <div className="flex items-center gap-2">
+                  <Sunset className="h-4 w-4 text-feature-home dark:text-teal-300" />
+                  <span className="font-semibold text-foreground">
+                    {t("সূর্যাস্তের সেরা সময়", "Best Sunset Window")}
+                  </span>
+                </div>
+                <span className="text-xs font-medium text-muted-foreground">
+                  {locale === "bn"
+                    ? toBengaliDigits(weatherTide.sunsetWindowBn)
+                    : weatherTide.sunsetWindowEn}
+                </span>
+              </div>
+            </div>
+
+            {/* Subtle Disclaimer Badge linking to /safety */}
+            <div className="flex items-start justify-between gap-2 rounded-xl border border-feature-safety-border/70 bg-feature-safety-tint/50 px-3 py-2 text-xs text-muted-foreground">
+              <div className="flex items-start gap-2">
+                <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-feature-safety dark:text-sky-300" />
+                <span>
+                  {t(
+                    "জোয়ার-ভাটা ও আবহাওয়ার সময়সূচি নির্দেশক। সমুদ্রে নামার আগে সর্বদা লাইভ সৈকত পতাকা অনুসরণ করুন।",
+                    "Tide & weather timings are indicative. Always follow live beach flags before entering the sea.",
+                  )}
+                </span>
+              </div>
+              <Link
+                href="/safety"
+                className="shrink-0 font-semibold text-feature-safety hover:underline dark:text-sky-300"
               >
-                <p className="font-semibold text-feature-fares dark:text-amber-300">
-                  {messages.badges.tier0Fallback}
-                </p>
-                <p className="text-muted-foreground">
-                  {locale === "bn" ? health.messageBn : health.messageEn}
-                </p>
-              </div>
-            )}
-
-            <Button
-              type="button"
-              variant="outline"
-              className="w-full border-feature-home-border text-feature-home hover:bg-feature-home-tint dark:text-teal-300"
-              onClick={handleRecheck}
-              disabled={health.status === "loading"}
-            >
-              {t("পুনরায় পরীক্ষা করুন", "Recheck Status")}
-            </Button>
+                {t("পতাকা দেখুন →", "Check Flags →")}
+              </Link>
+            </div>
           </CardContent>
         </Card>
       </div>
+
+      {/* Collapsible Developer / System Info Dropdown Bar (Collapsed by Default) */}
+      <section className="rounded-xl border border-feature-home-border/70 bg-card/70 shadow-2xs">
+        <button
+          type="button"
+          onClick={() => setShowSystemInfo((prev) => !prev)}
+          aria-expanded={showSystemInfo}
+          data-testid="system-info-toggle"
+          className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left text-xs font-semibold text-muted-foreground transition-colors hover:text-foreground"
+        >
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Activity className="h-4 w-4 text-feature-home dark:text-teal-300" />
+            <span className="font-bold text-foreground">
+              {t("ডেভেলপার / সিস্টেম তথ্য", "Developer / System Info")}
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-2.5 py-0.5 text-[11px] font-medium">
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  health.status === "ok"
+                    ? "bg-emerald-500"
+                    : health.status === "loading"
+                      ? "bg-sky-500 animate-pulse"
+                      : "bg-amber-500"
+                }`}
+              />
+              <span>
+                {health.status === "ok"
+                  ? t("অনলাইন (Online)", "Online")
+                  : health.status === "loading"
+                    ? t("পরীক্ষা করা হচ্ছে...", "Checking...")
+                    : messages.badges.tier0Fallback}
+              </span>
+            </span>
+          </div>
+          <div className="flex items-center gap-1 text-feature-home dark:text-teal-300">
+            <span>
+              {showSystemInfo
+                ? t("সংক্ষিপ্ত করুন", "Hide")
+                : t("বিস্তারিত দেখুন", "Details")}
+            </span>
+            {showSystemInfo ? (
+              <ChevronUp className="h-4 w-4" />
+            ) : (
+              <ChevronDown className="h-4 w-4" />
+            )}
+          </div>
+        </button>
+
+        {showSystemInfo && (
+          <div className="border-t border-feature-home-border/60 bg-feature-home-tint/20 p-4">
+            <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+              <div className="space-y-1">
+                <h3 className="text-sm font-bold text-feature-home dark:text-teal-300">
+                  {t("সিস্টেম সংযোগ স্ট্যাটাস", "System Connection Status")}
+                </h3>
+                <p className="text-xs text-muted-foreground">
+                  {t(
+                    "ফাস্টএপিআই ব্যাকএন্ড ও ফায়ারস্টোর সংযোগ পরীক্ষা",
+                    "Checking connection to FastAPI backend",
+                  )}
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="border-feature-home-border text-feature-home hover:bg-feature-home-tint dark:text-teal-300"
+                onClick={handleRecheck}
+                disabled={health.status === "loading"}
+              >
+                {t("পুনরায় পরীক্ষা করুন", "Recheck Status")}
+              </Button>
+            </div>
+
+            <div className="mt-3">
+              {health.status === "loading" && (
+                <p className="text-sm text-muted-foreground">
+                  {t("ব্যাকএন্ড স্ট্যাটাস পরীক্ষা করা হচ্ছে...", "Checking backend status...")}
+                </p>
+              )}
+
+              {health.status === "ok" && (
+                <div className="space-y-1.5 rounded-xl border border-feature-home-border bg-feature-home-tint p-3.5 text-sm text-foreground">
+                  <p className="font-semibold text-feature-home dark:text-teal-300">
+                    Backend: {health.data.status}
+                  </p>
+                  <p>
+                    Environment:{" "}
+                    <span className="font-mono font-medium">{health.data.app_env}</span>
+                  </p>
+                  <p>
+                    Firestore:{" "}
+                    <span className="font-mono font-medium">{health.data.firestore}</span>
+                  </p>
+                </div>
+              )}
+
+              {health.status === "error" && (
+                <div
+                  role="alert"
+                  className="space-y-1.5 rounded-xl border border-feature-fares-border bg-feature-fares-tint p-3.5 text-sm text-foreground"
+                >
+                  <p className="font-semibold text-feature-fares dark:text-amber-300">
+                    {messages.badges.tier0Fallback}
+                  </p>
+                  <p className="text-muted-foreground">
+                    {locale === "bn" ? health.messageBn : health.messageEn}
+                  </p>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </section>
     </main>
   );
 }
