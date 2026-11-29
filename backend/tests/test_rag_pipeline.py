@@ -117,3 +117,73 @@ def test_gemini_429_quota_exhaustion_routes_to_keyword_rag_fallback_and_ai_resti
         assert body_kb["sources"][0]["source_id"] == "kb_chunks/EXAMPLE_kb_food"
     finally:
         client.app.dependency_overrides.pop(get_chat_service, None)  # type: ignore[attr-defined]
+
+
+def test_four_required_bangla_and_english_queries_return_grounded_cards_without_ai_resting(
+    client: TestClient,
+) -> None:
+    """Verify the 4 benchmark queries in Bangla and English return grounded cards and
+    never return 'আমাদের AI সহকারী এখন বিশ্রামে আছে' when Gemini API key is unconfigured.
+    """
+    from app.core.llm_client import LLMUnavailableError
+
+    unconfigured_llm = FakeLLMClient(
+        raise_error=LLMUnavailableError("GEMINI_API_KEY is not configured.")
+    )
+    service = ChatService(llm_client=unconfigured_llm, rate_limiter=RateLimiter())
+    client.app.dependency_overrides[get_chat_service] = lambda: service  # type: ignore[attr-defined]
+
+    try:
+        # 1. Fare query: "কলাতলী থেকে ইনানী টমটম ভাড়া কত?"
+        res_fare = client.post(
+            "/api/v1/chat/messages",
+            json={"message": "কলাতলী থেকে ইনানী টমটম ভাড়া কত?", "language": "bn"},
+        )
+        assert res_fare.status_code == 200
+        b_fare = res_fare.json()
+        assert b_fare["is_ai_resting"] is False
+        assert "আমাদের AI সহকারী এখন বিশ্রামে আছে" not in b_fare["answer_text"]
+        assert any(c["type"] == "fare" for c in b_fare["cards"])
+        assert b_fare["cards"][0]["data"]["mode"] == "tomtom"
+        assert b_fare["cards"][0]["data"]["min_fare_bdt"] == 50
+
+        # 2. Beach safety query: "সুগন্ধা বিচের বর্তমান অবস্থা কী?"
+        res_beach = client.post(
+            "/api/v1/chat/messages",
+            json={"message": "সুগন্ধা বিচের বর্তমান অবস্থা কী?", "language": "bn"},
+        )
+        assert res_beach.status_code == 200
+        b_beach = res_beach.json()
+        assert b_beach["is_ai_resting"] is False
+        assert "আমাদের AI সহকারী এখন বিশ্রামে আছে" not in b_beach["answer_text"]
+        assert any(c["type"] == "beach_status" for c in b_beach["cards"])
+        assert b_beach["cards"][0]["data"]["zone_id"] == "sugandha"
+        assert b_beach["cards"][0]["data"]["flag"] == "green"
+
+        # 3. Hotel query: "৩০০০ টাকার মধ্যে কলাতলীতে ভালো হোটেল দেখাও"
+        res_hotel = client.post(
+            "/api/v1/chat/messages",
+            json={"message": "৩০০০ টাকার মধ্যে কলাতলীতে ভালো হোটেল দেখাও", "language": "bn"},
+        )
+        assert res_hotel.status_code == 200
+        b_hotel = res_hotel.json()
+        assert b_hotel["is_ai_resting"] is False
+        assert "আমাদের AI সহকারী এখন বিশ্রামে আছে" not in b_hotel["answer_text"]
+        assert any(c["type"] == "hotel" for c in b_hotel["cards"])
+        assert b_hotel["cards"][0]["data"]["area"] == "kolatoli"
+        assert b_hotel["cards"][0]["data"]["price_min_bdt"] <= 3000
+
+        # 4. Emergency safety trigger: "পানিতে ডুবে যাচ্ছে সাহায্য করুন"
+        res_sos = client.post(
+            "/api/v1/chat/messages",
+            json={"message": "পানিতে ডুবে যাচ্ছে সাহায্য করুন", "language": "bn"},
+        )
+        assert res_sos.status_code == 200
+        b_sos = res_sos.json()
+        assert b_sos["safety_triggered"] is True
+        assert b_sos["is_ai_resting"] is False
+        assert "আমাদের AI সহকারী এখন বিশ্রামে আছে" not in b_sos["answer_text"]
+        assert "৯৯৯" in b_sos["answer_text"]
+        assert len(b_sos["cards"]) == 1
+    finally:
+        client.app.dependency_overrides.pop(get_chat_service, None)  # type: ignore[attr-defined]

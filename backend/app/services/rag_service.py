@@ -15,6 +15,46 @@ SEED_KB_PATH = Path(__file__).resolve().parent.parent.parent.parent / "seed" / "
 AI_REST_MESSAGE_BN = "আমাদের AI সহকারী এখন বিশ্রামে আছে। নিচের তথ্যগুলো দেখুন।"
 AI_REST_MESSAGE_EN = "Our AI assistant is resting. See the verified travel information below."
 
+GROUNDED_HEADER_BN = "স্থানীয় ডাটাবেস থেকে যাচাইকৃত ভ্রমণ তথ্য:"
+GROUNDED_HEADER_EN = "Verified travel information from local database:"
+
+_BN_TO_EN_DIGITS = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
+
+
+def _extract_budget_bdt(query: str) -> int | None:
+    normalized = query.translate(_BN_TO_EN_DIGITS).replace(",", "")
+    matches = [int(n) for n in re.findall(r"\b(\d{3,5})\b", normalized) if 500 <= int(n) <= 50000]
+    return matches[0] if matches else None
+
+
+def _extract_locations(query: str) -> list[str]:
+    q = query.lower()
+    locs: list[tuple[int, str]] = []
+    aliases = [
+        ("kolatoli", ["kolatoli", "কলাতলী", "কলাতলি"]),
+        ("sugandha", ["sugandha", "সুগন্ধা"]),
+        ("laboni", ["laboni", "লাবণী", "লাবনী"]),
+        ("inani", ["inani", "ইনানী", "ইনানি"]),
+        ("himchari", ["himchari", "হিমছড়ি", "হিমছড়ি"]),
+    ]
+    for canonical, tokens in aliases:
+        positions = [q.find(tok) for tok in tokens if q.find(tok) != -1]
+        if positions:
+            locs.append((min(positions), canonical))
+    locs.sort(key=lambda x: x[0])
+    return [loc for _, loc in locs]
+
+
+def _extract_vehicle_mode(query: str) -> str | None:
+    q = query.lower()
+    if any(k in q for k in ["tomtom", "টমটম", "easybike", "ইজিবাইক", "ইজি বাইক"]):
+        return "tomtom"
+    if any(k in q for k in ["cng", "সিএনজি", "auto", "অটো"]):
+        return "cng"
+    if any(k in q for k in ["rickshaw", "রিকশা", "রিক্সা"]):
+        return "rickshaw"
+    return None
+
 
 @dataclass
 class RAGChunkMatch:
@@ -135,30 +175,47 @@ class RAGService:
         q = query.lower()
         calls: list[LLMToolCall] = []
 
-        area: str | None = None
-        if "kolatoli" in q or "কলাতলী" in q:
-            area = "kolatoli"
-        elif "sugandha" in q or "সুগন্ধা" in q:
-            area = "sugandha"
-        elif "laboni" in q or "লাবণী" in q:
-            area = "laboni"
+        locs = _extract_locations(query)
+        primary_zones = [loc for loc in locs if loc in ("kolatoli", "sugandha", "laboni")]
+        area: str | None = primary_zones[0] if primary_zones else None
 
-        if any(k in q for k in ["hotel", "হোটেল", "resort", "রিসোর্ট", "রুম", "room"]):
-            args: dict[str, Any] = {}
-            if area:
-                args["area"] = area
-            calls.append(LLMToolCall(name="search_hotels", args=args))
-        elif any(k in q for k in ["fare", "ভাড়া", "cng", "সিএনজি", "tomtom", "টমটম", "রিকশা"]):
-            calls.append(
-                LLMToolCall(
-                    name="calculate_fare",
-                    args={"origin": area or "kolatoli", "destination": "laboni"},
-                )
-            )
-        elif any(k in q for k in ["flag", "পতাকা", "beach", "সৈকত", "সমুদ্র", "সাঁতার", "swim"]):
-            args = {"zone": area} if area else {}
-            calls.append(LLMToolCall(name="get_beach_status", args=args))
-        elif any(
+        is_fare = any(
+            k in q
+            for k in [
+                "fare",
+                "ভাড়া",
+                "ভাড়া",
+                "cng",
+                "সিএনজি",
+                "tomtom",
+                "টমটম",
+                "রিকশা",
+                "rickshaw",
+                "ইজিবাইক",
+            ]
+        )
+        is_hotel = any(
+            k in q for k in ["hotel", "হোটেল", "resort", "রিসোর্ট", "রুম", "room", "থাকার"]
+        )
+        is_beach = any(
+            k in q
+            for k in [
+                "flag",
+                "পতাকা",
+                "beach",
+                "বিচ",
+                "বীচ",
+                "সৈকত",
+                "সমুদ্র",
+                "সাঁতার",
+                "swim",
+                "অবস্থা",
+                "status",
+                "নিরাপদ",
+                "safe",
+            ]
+        )
+        is_nearby = any(
             k in q
             for k in [
                 "hospital",
@@ -172,7 +229,37 @@ class RAGService:
                 "mosque",
                 "মসজিদ",
             ]
-        ):
+        )
+
+        if is_fare:
+            origin = locs[0] if len(locs) >= 1 else (area or "kolatoli")
+            if len(locs) >= 2:
+                destination = locs[1]
+            else:
+                destination = "laboni" if origin != "laboni" else "kolatoli"
+            mode = _extract_vehicle_mode(query)
+            fare_args: dict[str, Any] = {"origin": origin, "destination": destination}
+            if mode:
+                fare_args["mode"] = mode
+            calls.append(LLMToolCall(name="calculate_fare", args=fare_args))
+        elif is_hotel:
+            args: dict[str, Any] = {}
+            if area:
+                args["area"] = area
+            budget = _extract_budget_bdt(query)
+            if budget is not None:
+                args["max_price_bdt"] = budget
+            amenities: list[str] = []
+            if "wifi" in q or "ওয়াইফাই" in q or "ওয়াইফাই" in q:
+                amenities.append("wifi")
+            if "pool" in q or "পুল" in q or "সুইমিং" in q:
+                amenities.append("pool")
+            if "ac" in q or "এসি" in q:
+                amenities.append("ac")
+            if amenities:
+                args["amenities"] = amenities
+            calls.append(LLMToolCall(name="search_hotels", args=args))
+        elif is_nearby:
             cat = "all"
             if "hospital" in q or "হাসপাতাল" in q:
                 cat = "hospital"
@@ -185,6 +272,9 @@ class RAGService:
             elif "mosque" in q or "মসজিদ" in q:
                 cat = "mosque"
             calls.append(LLMToolCall(name="find_nearby", args={"category": cat}))
+        elif is_beach:
+            args = {"zone": area} if area else {}
+            calls.append(LLMToolCall(name="get_beach_status", args=args))
 
         return calls
 
@@ -194,11 +284,12 @@ class RAGService:
         lang: Literal["bn", "en"] = "bn",
         session_id: str | None = None,
         tool_executor: Any | None = None,
+        quota_exhausted: bool = False,
     ) -> ChatResponse:
         """Execute Fallback Chain (docs/ai-spec.md §11):
         1. Keyword intent router -> Service tool call
         2. RAG chunk search
-        3. Polite 'AI is resting' message
+        3. Polite 'AI is resting' message when quota exhausted or no grounded data found
         """
         cards = []
         sources: list[ChatSource] = []
@@ -226,11 +317,17 @@ class RAGService:
                 )
             )
 
-        rest_header = AI_REST_MESSAGE_BN if lang == "bn" else AI_REST_MESSAGE_EN
-        if lines:
-            combined = f"{rest_header}\n\n" + "\n".join(lines[:3])
+        has_grounded_data = bool(cards or lines)
+        is_resting = True if quota_exhausted else not has_grounded_data
+
+        if is_resting:
+            rest_header = AI_REST_MESSAGE_BN if lang == "bn" else AI_REST_MESSAGE_EN
+            combined = f"{rest_header}\n\n" + "\n".join(lines[:3]) if lines else rest_header
+            severity: Literal["info", "warning", "error"] = "warning"
         else:
-            combined = rest_header
+            header = GROUNDED_HEADER_BN if lang == "bn" else GROUNDED_HEADER_EN
+            combined = f"{header}\n\n" + "\n".join(lines[:4])
+            severity = "info"
 
         return ChatResponse(
             answer_text=combined,
@@ -238,11 +335,11 @@ class RAGService:
             session_id=session_id,
             cards=cards,
             sources=sources,
-            severity="warning",
+            severity=severity,
             tool_calls_used=tool_names,
             fallback_used=True,
             safety_triggered=False,
-            is_ai_resting=True,
+            is_ai_resting=is_resting,
         )
 
 

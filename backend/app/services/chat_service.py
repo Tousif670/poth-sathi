@@ -4,7 +4,8 @@ from typing import Any
 from app.agents.tool_declarations import TOOL_DECLARATIONS
 from app.agents.tool_executor import ToolExecutor
 from app.core.errors import InputTooLongError, InvalidInputError
-from app.core.llm_client import LLMClient, LLMError
+from app.core.llm_client import LLMClient, LLMError, LLMQuotaError
+from app.core.logging import logger
 from app.core.rate_limiter import RateLimiter, RateLimitStatus, global_rate_limiter
 from app.models.chat import ChatLanguage, ChatRequest, ChatResponse
 from app.repositories.chat_repository import ChatRepository
@@ -140,12 +141,14 @@ class ChatService:
 
         # 5. Global daily AI counter check ("AI rest mode" when exhausted)
         if not self._limiter.try_consume_global_ai_quota():
+            logger.warning("Global daily AI quota exhausted; routing to RAG fallback.")
             if self._rag_service is not None:
                 fb_res = self._rag_service.fallback_answer(
                     query=sanitized_msg,
                     lang=lang,
                     session_id=payload.session_id,
                     tool_executor=self._tool_executor,
+                    quota_exhausted=True,
                 )
                 return fb_res, rl_status
 
@@ -182,32 +185,72 @@ class ChatService:
                 tool_calls_used = exec_res.tool_names
 
                 tool_context = "\n".join(exec_res.summary_lines) or "No matching records found."
-                followup = await self._llm.chat(
-                    messages=[
-                        {"role": "user", "content": sanitized_msg},
-                        {
-                            "role": "user",
-                            "content": f"Verified tool results:\n{tool_context}",
-                        },
-                    ],
-                    system_prompt=sys_prompt,
-                )
-                answer_text = followup.text or "\n".join(exec_res.summary_lines)
+                try:
+                    followup = await self._llm.chat(
+                        messages=[
+                            {"role": "user", "content": sanitized_msg},
+                            {
+                                "role": "user",
+                                "content": f"Verified tool results:\n{tool_context}",
+                            },
+                        ],
+                        system_prompt=sys_prompt,
+                    )
+                    answer_text = followup.text or "\n".join(exec_res.summary_lines)
+                except Exception as exc:
+                    logger.warning(
+                        f"Gemini followup after tool execution failed ({type(exc).__name__}); "
+                        "using verified tool summary."
+                    )
+                    answer_text = "\n".join(exec_res.summary_lines)
             else:
                 answer_text = llm_res.text
 
             if not answer_text:
+                if self._rag_service is not None:
+                    fb_res = self._rag_service.fallback_answer(
+                        query=sanitized_msg,
+                        lang=lang,
+                        session_id=payload.session_id,
+                        tool_executor=self._tool_executor,
+                        quota_exhausted=False,
+                    )
+                    return fb_res, rl_status
                 answer_text = AI_REST_MESSAGE_BN if lang == "bn" else AI_REST_MESSAGE_EN
 
             fallback_used = False
             is_resting = False
-        except LLMError:
+        except LLMError as exc:
+            is_quota = isinstance(exc, LLMQuotaError)
+            logger.warning(
+                f"Gemini call failed ({type(exc).__name__}: {exc}); "
+                "executing keyword intent router + RAG fallback."
+            )
             if self._rag_service is not None:
                 fb_res = self._rag_service.fallback_answer(
                     query=sanitized_msg,
                     lang=lang,
                     session_id=payload.session_id,
                     tool_executor=self._tool_executor,
+                    quota_exhausted=is_quota,
+                )
+                return fb_res, rl_status
+
+            answer_text = AI_REST_MESSAGE_BN if lang == "bn" else AI_REST_MESSAGE_EN
+            fallback_used = True
+            is_resting = True
+        except Exception as exc:
+            logger.error(
+                f"Unexpected error in chat pipeline ({type(exc).__name__}); "
+                "executing keyword intent router + RAG fallback."
+            )
+            if self._rag_service is not None:
+                fb_res = self._rag_service.fallback_answer(
+                    query=sanitized_msg,
+                    lang=lang,
+                    session_id=payload.session_id,
+                    tool_executor=self._tool_executor,
+                    quota_exhausted=False,
                 )
                 return fb_res, rl_status
 

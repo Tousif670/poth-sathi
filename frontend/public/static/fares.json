@@ -70,5 +70,53 @@
     "data_source": "EXAMPLE",
     "is_verified": false,
     "last_updated": "2026-11-24T00:00:00Z"
+  },
+  {
+    "id": "EXAMPLE_route_004",
+    "route_id": "EXAMPLE_route_004",
+    "origin": {
+      "bn": "কলাতলী মোড়",
+      "en": "Kolatoli More"
+    },
+    "destination": {
+      "bn": "ইনানী সৈকত",
+      "en": "Inani Beach"
+    },
+    "vehicle_type": "tomtom",
+    "fare_basis": "per_person",
+    "fare_min_bdt": 50,
+    "fare_max_bdt": 80,
+    "distance_km": 22.0,
+    "notes": {
+      "bn": "EXAMPLE কলাতলী থেকে ইনানী মেরিন ড্রাইভ শেয়ার্ড টমটম/ইজিবাইক জনপ্রতি ভাড়া।",
+      "en": "EXAMPLE Kolatoli to Inani Marine Drive shared tomtom/easy-bike per person fare."
+    },
+    "data_source": "EXAMPLE",
+    "is_verified": false,
+    "last_updated": "2026-11-24T00:00:00Z"
+  },
+  {
+    "id": "EXAMPLE_route_005",
+    "route_id": "EXAMPLE_route_005",
+    "origin": {
+      "bn": "কলাতলী মোড়",
+      "en": "Kolatoli More"
+    },
+    "destination": {
+      "bn": "ইনানী সৈকত",
+      "en": "Inani Beach"
+    },
+    "vehicle_type": "cng_auto",
+    "fare_basis": "per_vehicle",
+    "fare_min_bdt": 500,
+    "fare_max_bdt": 700,
+    "distance_km": 22.0,
+    "notes": {
+      "bn": "EXAMPLE কলাতলী থেকে ইনানী রিজার্ভ সিএনজি অটোরিকশা ভাড়া।",
+      "en": "EXAMPLE Kolatoli to Inani reserved CNG auto fare."
+    },
+    "data_source": "EXAMPLE",
+    "is_verified": false,
+    "last_updated": "2026-11-24T00:00:00Z"
   }
 ]

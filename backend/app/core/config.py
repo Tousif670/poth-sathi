@@ -19,7 +19,7 @@ class Settings(BaseSettings):
     FIREBASE_AUTH_EMULATOR_HOST: str | None = None
     GOOGLE_APPLICATION_CREDENTIALS: str | None = None
     GEMINI_API_KEY: str | None = None
-    GEMINI_MODEL: str = "gemini-1.5-flash"
+    GEMINI_MODEL: str = "gemini-2.5-flash"
     DAILY_AI_LIMIT: int = 500
     CORS_ORIGINS: list[str] = Field(
         default_factory=lambda: ["http://localhost:3000", "http://127.0.0.1:3000"]
