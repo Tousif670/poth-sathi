@@ -8,6 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { useAuth } from "@/context/AuthProvider";
 import { useLocale } from "@/context/LocaleProvider";
 import { ApiError } from "@/lib/api";
+import { runOfflineGroundedChat } from "@/lib/offlineChatEngine";
 import { formatLocaleNumber } from "@/lib/utils";
 
 export interface ChatCardPayload {
@@ -32,6 +33,7 @@ export interface ChatApiPayload {
   fallback_used: boolean;
   safety_triggered: boolean;
   is_ai_resting: boolean;
+  status_note?: string;
 }
 
 interface ConversationMessage {
@@ -100,21 +102,53 @@ export function ChatPanel() {
         setRemainingLimit(Number(remHeader));
       }
 
-      const data = await resp.json();
       if (!resp.ok) {
+        const errBody = await resp.json().catch(() => null);
         const msg =
           locale === "bn"
-            ? data?.error?.message_bn || "অনুরোধ ব্যর্থ হয়েছে।"
-            : data?.error?.message_en || "Request failed.";
+            ? errBody?.error?.message_bn || "অনুরোধ ব্যর্থ হয়েছে।"
+            : errBody?.error?.message_en || "Request failed.";
         throw new ApiError({
-          code: data?.error?.code || "CHAT_ERROR",
+          code: errBody?.error?.code || "CHAT_ERROR",
           messageBn: msg,
           messageEn: msg,
           status: resp.status,
         });
       }
 
-      const chatData = data as ChatApiPayload;
+      const rawData = (await resp.json()) as Partial<ChatApiPayload>;
+      const safeCards = Array.isArray(rawData.cards) ? rawData.cards : [];
+      const safeSources = Array.isArray(rawData.sources) ? rawData.sources : [];
+      const safeTools = Array.isArray(rawData.tool_calls_used) ? rawData.tool_calls_used : [];
+
+      let chatData: ChatApiPayload = {
+        answer_text:
+          typeof rawData.answer_text === "string" && rawData.answer_text.trim()
+            ? rawData.answer_text
+            : "",
+        language: rawData.language === "en" || rawData.language === "bn" ? rawData.language : locale,
+        session_id: rawData.session_id ?? null,
+        cards: safeCards,
+        sources: safeSources,
+        severity: rawData.severity ?? null,
+        tool_calls_used: safeTools,
+        fallback_used: Boolean(rawData.fallback_used),
+        safety_triggered: Boolean(rawData.safety_triggered),
+        is_ai_resting: Boolean(rawData.is_ai_resting),
+      };
+
+      // If backend returned an ungrounded AI resting stub without cards, enrich with Client-Side Tier 0 engine
+      if (
+        !chatData.answer_text ||
+        (chatData.is_ai_resting && chatData.cards.length === 0 && !chatData.safety_triggered)
+      ) {
+        const offlineRes = await runOfflineGroundedChat(trimmed, locale);
+        chatData = {
+          ...offlineRes,
+          session_id: chatData.session_id,
+        };
+      }
+
       setMessages((prev) => [
         ...prev,
         {
@@ -125,30 +159,18 @@ export function ChatPanel() {
         },
       ]);
     } catch (err: unknown) {
-      if (err instanceof ApiError) {
+      if (err instanceof ApiError && err.status >= 400 && err.status < 500) {
         setErrorBanner(locale === "bn" ? err.messageBn : err.messageEn);
       } else {
-        // Offline Tier 0 polite rest fallback
-        const restMsg = t(
-          "আমাদের AI সহকারী এখন বিশ্রামে আছে। নিচের তথ্যগুলো দেখুন।",
-          "Our AI assistant is resting. See the information below.",
-        );
+        // Offline / static hosting Tier 0 Grounded Intent Engine
+        const offlineRes = await runOfflineGroundedChat(trimmed, locale);
         setMessages((prev) => [
           ...prev,
           {
             id: `a_${prev.length + 1}`,
             role: "assistant",
-            text: restMsg,
-            meta: {
-              answer_text: restMsg,
-              language: locale,
-              cards: [],
-              sources: [],
-              tool_calls_used: [],
-              fallback_used: true,
-              safety_triggered: false,
-              is_ai_resting: true,
-            },
+            text: offlineRes.answer_text,
+            meta: offlineRes,
           },
         ]);
       }
@@ -245,7 +267,7 @@ export function ChatPanel() {
 
                 <p className="whitespace-pre-line">{msg.text}</p>
 
-                {msg.meta && msg.meta.cards.length > 0 && (
+                {msg.meta && Array.isArray(msg.meta.cards) && msg.meta.cards.length > 0 && (
                   <div className="mt-3 grid gap-2">
                     {msg.meta.cards.map((card, idx) => (
                       <div
@@ -255,18 +277,18 @@ export function ChatPanel() {
                         <span className="font-bold uppercase text-feature-chat dark:text-violet-300">
                           {card.type}:{" "}
                         </span>
-                        <span>{String(card.data.name || card.data.zone_name || card.data.origin || "")}</span>
-                        {card.data.price_min_bdt !== undefined && (
+                        <span>{String(card.data?.name || card.data?.zone_name || card.data?.origin || "")}</span>
+                        {card.data?.price_min_bdt !== undefined && (
                           <span className="ml-2 font-semibold text-feature-hotels">
                             ৳{String(card.data.price_min_bdt)}
                           </span>
                         )}
-                        {card.data.min_fare_bdt !== undefined && (
+                        {card.data?.min_fare_bdt !== undefined && (
                           <span className="ml-2 font-semibold text-feature-fares">
                             ৳{String(card.data.min_fare_bdt)}–৳{String(card.data.max_fare_bdt)}
                           </span>
                         )}
-                        {card.data.flag !== undefined && (
+                        {card.data?.flag !== undefined && (
                           <span className="ml-2 rounded bg-feature-fares-tint px-1.5 py-0.5 font-bold uppercase text-feature-fares">
                             {String(card.data.flag)}
                           </span>
@@ -276,7 +298,7 @@ export function ChatPanel() {
                   </div>
                 )}
 
-                {msg.meta && msg.meta.sources.length > 0 && (
+                {msg.meta && Array.isArray(msg.meta.sources) && msg.meta.sources.length > 0 && (
                   <div className="mt-2.5 flex flex-wrap gap-1.5 border-t border-feature-chat-border/50 pt-2">
                     {msg.meta.sources.map((src) => (
                       <span
@@ -290,6 +312,12 @@ export function ChatPanel() {
                       </span>
                     ))}
                   </div>
+                )}
+
+                {msg.meta?.status_note && (
+                  <p className="mt-2 text-[11px] italic text-muted-foreground">
+                    ℹ️ {msg.meta.status_note}
+                  </p>
                 )}
 
                 {msg.meta?.is_ai_resting && (

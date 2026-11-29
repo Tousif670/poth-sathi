@@ -107,43 +107,62 @@ class SafetyRuleEngine:
             extra = EXTRA_BANGLISH_SYNONYMS.get(rule.category, [])
             all_keywords = rule.keywords_bn + rule.keywords_en + rule.keywords_banglish + extra
             for kw in all_keywords:
-                if kw.lower() in lower_msg:
-                    templates = PREWRITTEN_RESPONSES.get(
-                        rule.response_key,
-                        PREWRITTEN_RESPONSES["emergency_other"],
-                    )
-                    answer = templates.get(lang, templates["en"])
-                    return ChatResponse(
-                        answer_text=answer,
-                        language=lang,
-                        session_id=session_id,
-                        cards=[
-                            ChatCard(
-                                type="place",
-                                data={
-                                    "name": (
-                                        "জাতীয় জরুরি সেবা ৯৯৯ ও ট্যুরিস্ট পুলিশ"
-                                        if lang == "bn"
-                                        else "National Emergency 999 & Tourist Police"
-                                    ),
-                                    "category": rule.category,
-                                    "phone": "999",
-                                    "status": "TO_VERIFY",
-                                },
-                            )
-                        ],
-                        sources=[
-                            ChatSource(
-                                label="Safety Rule Engine (Pre-written emergency directory)",
-                                source_id=f"safety_rules/{rule.category}",
-                                is_verified=False,
-                            )
-                        ],
-                        severity="error" if rule.action == "EMERGENCY" else "warning",
-                        tool_calls_used=[],
-                        fallback_used=False,
-                        safety_triggered=True,
-                        is_ai_resting=False,
-                    )
+                kw_lower = kw.lower()
+                if kw_lower not in lower_msg:
+                    continue
+                # Avoid false emergency trigger on normal beach flag / rip current info queries
+                if kw_lower in ("স্রোত", "srot", "rip current") and not any(
+                    danger_w in lower_msg
+                    for danger_w in [
+                        "ডুবে",
+                        "dube",
+                        "drown",
+                        "swept",
+                        "সাহায্য",
+                        "বাঁচাও",
+                        "help",
+                        "sos",
+                        "বিপদ",
+                        "পড়েছি",
+                    ]
+                ):
+                    continue
+                templates = PREWRITTEN_RESPONSES.get(
+                    rule.response_key,
+                    PREWRITTEN_RESPONSES["emergency_other"],
+                )
+                answer = templates.get(lang, templates["en"])
+                return ChatResponse(
+                    answer_text=answer,
+                    language=lang,
+                    session_id=session_id,
+                    cards=[
+                        ChatCard(
+                            type="place",
+                            data={
+                                "name": (
+                                    "জাতীয় জরুরি সেবা ৯৯৯ ও ট্যুরিস্ট পুলিশ"
+                                    if lang == "bn"
+                                    else "National Emergency 999 & Tourist Police"
+                                ),
+                                "category": rule.category,
+                                "phone": "999",
+                                "status": "TO_VERIFY",
+                            },
+                        )
+                    ],
+                    sources=[
+                        ChatSource(
+                            label="Safety Rule Engine (Pre-written emergency directory)",
+                            source_id=f"safety_rules/{rule.category}",
+                            is_verified=False,
+                        )
+                    ],
+                    severity="error" if rule.action == "EMERGENCY" else "warning",
+                    tool_calls_used=[],
+                    fallback_used=False,
+                    safety_triggered=True,
+                    is_ai_resting=False,
+                )
 
         return None

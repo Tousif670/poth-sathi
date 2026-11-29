@@ -14,9 +14,11 @@ from app.repositories.transport_repository import TransportRepository
 ROUTES_CACHE_KEY = "transport_routes:all"
 
 LOCATION_ALIASES: dict[str, list[str]] = {
-    "kolatoli": ["kolatoli", "কলাতলী"],
+    "kolatoli": ["kolatoli", "কলাতলী", "কলাতলি"],
     "sugandha": ["sugandha", "সুগন্ধা"],
-    "laboni": ["laboni", "লাবণী"],
+    "laboni": ["laboni", "লাবণী", "লাবনী"],
+    "inani": ["inani", "ইনানী", "ইনানি"],
+    "himchari": ["himchari", "হিমছড়ি", "হিমছড়ি"],
 }
 
 MODE_ALIASES: dict[str, list[str]] = {

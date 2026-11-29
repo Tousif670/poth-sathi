@@ -4,6 +4,7 @@ from typing import Any
 import httpx
 
 from app.core.config import Settings, get_settings
+from app.core.logging import logger
 
 
 class LLMError(Exception):
@@ -38,6 +39,15 @@ class LLMResponse:
     tool_calls: list[LLMToolCall] = field(default_factory=list)
 
 
+def _normalize_model_id(raw_model: str | None) -> str:
+    cleaned = (raw_model or "").strip()
+    if cleaned.startswith("models/"):
+        cleaned = cleaned[len("models/") :]
+    if not cleaned or cleaned.startswith("gemini-1.5") or "placeholder" in cleaned.lower():
+        return "gemini-2.5-flash"
+    return cleaned
+
+
 class LLMClient:
     """Single wrapper class around the Gemini API (D6, docs/ai-spec.md §2).
     Never receives user PII (name, email, phone).
@@ -52,11 +62,12 @@ class LLMClient:
         tools: list[dict[str, Any]] | None = None,
         system_prompt: str | None = None,
     ) -> LLMResponse:
-        api_key = self._settings.GEMINI_API_KEY
-        if not api_key:
+        api_key = (self._settings.GEMINI_API_KEY or "").strip()
+        if not api_key or "placeholder" in api_key.lower():
+            logger.warning("Gemini chat skipped: GEMINI_API_KEY is missing or placeholder.")
             raise LLMUnavailableError("GEMINI_API_KEY is not configured.")
 
-        model_id = self._settings.GEMINI_MODEL or "gemini-1.5-flash"
+        model_id = _normalize_model_id(self._settings.GEMINI_MODEL)
         url = (
             f"https://generativelanguage.googleapis.com/v1beta/models/"
             f"{model_id}:generateContent?key={api_key}"
@@ -80,15 +91,29 @@ class LLMClient:
             async with httpx.AsyncClient(timeout=30.0) as client:
                 resp = await client.post(url, json=payload)
         except httpx.TimeoutException as exc:
+            logger.warning(f"Gemini chat request timed out (model={model_id}).")
             raise LLMTimeoutError("Gemini request timed out.") from exc
         except httpx.HTTPError as exc:
+            logger.warning(f"Gemini chat network error (model={model_id}): {type(exc).__name__}")
             raise LLMUnavailableError(f"Gemini network error: {exc}") from exc
 
         if resp.status_code == 429:
+            logger.warning(f"Gemini quota exhausted (HTTP 429, model={model_id}).")
             raise LLMQuotaError("Gemini quota exhausted (429).")
         if resp.status_code >= 500:
+            logger.warning(
+                f"Gemini service unavailable (HTTP {resp.status_code}, model={model_id})."
+            )
             raise LLMUnavailableError(f"Gemini unavailable ({resp.status_code}).")
         if resp.status_code >= 400:
+            err_msg = ""
+            try:
+                err_msg = str((resp.json().get("error") or {}).get("message") or "")[:120]
+            except Exception:
+                err_msg = ""
+            logger.warning(
+                f"Gemini bad request (HTTP {resp.status_code}, model={model_id}): {err_msg}"
+            )
             raise LLMBadRequestError(f"Gemini bad request ({resp.status_code}).")
 
         body = resp.json()
