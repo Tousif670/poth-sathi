@@ -132,7 +132,9 @@ class ToolExecutor:
                             is_verified=p.is_verified,
                         )
                     )
-                    out.summary_lines.append(f"{p.name} ({p.category}) - {p.phone}")
+                    out.summary_lines.append(
+                        f"{p.name} ({p.category}) — {p.address} | {p.phone}"
+                    )
 
             elif tc.name == "calculate_fare":
                 origin = str(args.get("origin", "kolatoli"))

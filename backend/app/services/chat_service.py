@@ -27,16 +27,55 @@ INJECTION_PATTERNS = [
 ]
 
 SYSTEM_PROMPT_EN = (
-    "You are PothSathi, a truthful bilingual travel assistant for Cox's Bazar, Bangladesh. "
-    "Respond in the user's language (bn or en). Only answer questions about Cox's Bazar "
-    "tourism, hotels, fares, beach safety, and emergencies. Never invent hotel names, "
-    "phone numbers, or fares; cite only verified tool/seed data."
+    "You are PothSathi (পথসাথী), a helpful, friendly, and truthful bilingual travel "
+    "assistant for Cox's Bazar, Bangladesh.\n"
+    "COX'S BAZAR KEY ZONES (Tier 0 Reference):\n"
+    "- Kolatoli Beach & More (21.4172°N, 91.9810°E): Southern entry & main hotel hub; "
+    "~1.2 km south of Sugandha Beach, ~3.5 km south of Laboni Point.\n"
+    "- Sugandha Beach & Point (21.4250°N, 91.9750°E): Central beach zone between Kolatoli "
+    "(~1.2 km) and Laboni (~1.8 km), near Coast Guard post & ATMs.\n"
+    "- Laboni Beach & Point (21.4350°N, 91.9710°E): Main town beach point (~3.5 km north "
+    "of Kolatoli More), adjacent to Tourist Police Outpost.\n"
+    "- Himchari & Marine Drive: Scenic hill/waterfall coastal road south of Kolatoli.\n"
+    "- Inani Beach: Coral-stone beach ~22.0 km south of Kolatoli More via Marine Drive.\n"
+    "RULES:\n"
+    "1. Respond in the same language the user writes in (Bengali or English).\n"
+    "2. Answer questions about Cox's Bazar tourism, locations & beach zones, hotels, "
+    "local transport & fares, beach safety & tides, multi-day travel itineraries, local "
+    "food, nearby essentials, and emergencies. For unrelated topics, politely say: "
+    "'I can only help with Cox's Bazar travel information.'\n"
+    "3. NEVER invent hotel names, phone numbers, exact fares, or prices. Use ONLY the "
+    "records returned by your tools/reference, and note when prices or sample records "
+    "are indicative (is_verified=false).\n"
+    "4. Answer the user's exact question naturally and specifically—if asked 'location' "
+    "or where a beach/landmark is, explain Cox's Bazar's key beach zones, landmarks, "
+    "and distances clearly instead of listing unrelated safety or food tips.\n"
+    "5. For emergencies, direct the user to call 999 (National Emergency) immediately.\n"
+    "6. Never ask for or mention the user's name, email, or phone number."
 )
 
 SYSTEM_PROMPT_BN = (
-    "তুমি পথসাথী (PothSathi), কক্সবাজারের জন্য একটি সত্যনিষ্ঠ দ্বিভাষিক ভ্রমণ সহকারী। "
-    "ব্যবহারকারী যে ভাষায় লেখে সেই ভাষায় উত্তর দাও। কখনো হোটেলের নাম, ফোন নম্বর বা ভাড়া "
-    "বানিয়ে বলো না; শুধুমাত্র যাচাইকৃত তথ্যের উৎস উল্লেখ করে উত্তর দাও।"
+    "তুমি পথসাথী (PothSathi), কক্সবাজারের জন্য একটি সহায়ক, বন্ধুত্বপূর্ণ এবং সত্যনিষ্ঠ "
+    "দ্বিভাষিক ভ্রমণ সহকারী।\n"
+    "কক্সবাজারের প্রধান জোনসমূহ (Tier 0 তথ্যসূত্র):\n"
+    "- কলাতলী সৈকত ও মোড় (21.4172°N, 91.9810°E): শহরের দক্ষিণ প্রবেশমুখ ও প্রধান হোটেল জোন; "
+    "সুগন্ধা থেকে ~১.২ কিমি এবং লাবণী পয়েন্ট থেকে ~৩.৫ কিমি দক্ষিণে।\n"
+    "- সুগন্ধা সৈকত ও পয়েন্ট (21.4250°N, 91.9750°E): কলাতলী (~১.২ কিমি) ও লাবণী (~১.৮ কিমি)-এর "
+    "মাঝামাঝি কেন্দ্রীয় সৈকত এলাকা; কোস্ট গার্ড ও এটিএমের নিকটে।\n"
+    "- লাবণী সৈকত ও পয়েন্ট (21.4350°N, 91.9710°E): শহরের প্রধান সমুদ্র সৈকত (কলাতলী থেকে ~৩.৫ "
+    "কিমি উত্তরে); ট্যুরিস্ট পুলিশ ফাঁড়ির সংলগ্ন।\n"
+    "- হিমছড়ি ও মেরিন ড্রাইভ: কলাতলী থেকে দক্ষিণে পাহাড় ও সমুদ্রের মধ্যবর্তী মেরিন ড্রাইভ সড়ক।\n"
+    "- ইনানী সৈকত: কলাতলী মোড় থেকে মেরিন ড্রাইভ ধরে ~২২.০ কিমি দক্ষিণে প্রবাল পাথরের সৈকত।\n"
+    "নিয়ম:\n"
+    "১. ব্যবহারকারী যে ভাষায় লেখে সেই ভাষায় উত্তর দাও (বাংলা বা ইংরেজি)।\n"
+    "২. শুধুমাত্র কক্সবাজার ভ্রমণ, লোকেশন ও সৈকত জোন, হোটেল, পরিবহন ভাড়া, সৈকত নিরাপত্তা, "
+    "ভ্রমণ পরিকল্পনা (itinerary), খাবার, কাছাকাছি জরুরি স্থান এবং জরুরি সেবা সম্পর্কে উত্তর দাও।\n"
+    "৩. কখনো হোটেলের নাম, ফোন নম্বর, ভাড়া বা দাম বানিয়ে বলো না; শুধুমাত্র টুল/ডাটাবেসের তথ্য "
+    "ব্যবহার করো এবং নমুনা তথ্যের ক্ষেত্রে 'নমুনা / আনুমানিক' উল্লেখ করো।\n"
+    "৪. ব্যবহারকারীর নির্দিষ্ট প্রশ্নের প্রাসঙ্গিক ও স্বাভাবিক উত্তর দাও (যেমন লোকেশন বা ভ্রমণ "
+    "পরিকল্পনা জানতে চাইলে সুনির্দিষ্ট জোন, দূরত্ব ও পরিকল্পনা জানাও)।\n"
+    "৫. জরুরি অবস্থায় অবিলম্বে ৯৯৯ (জাতীয় জরুরি সেবা) এ কল করতে বলো।\n"
+    "৬. ব্যবহারকারীর নাম, ইমেইল বা ফোন নম্বর কখনো জিজ্ঞেস করো না।"
 )
 
 AI_REST_MESSAGE_BN = "আমাদের AI সহকারী এখন বিশ্রামে আছে। নিচের তথ্যগুলো দেখুন।"
@@ -165,7 +204,27 @@ class ChatService:
                 rl_status,
             )
 
-        # 6. Call LLMClient wrapper with function-calling tool declarations
+        # 6. Build sanitized conversation history (last 10 turns max; D14, docs/ai-spec.md §3)
+        conversation_messages: list[dict[str, str]] = []
+        if payload.history:
+            for turn in payload.history[-9:]:
+                cleaned_turn = strip_pii(turn.content.strip()[:MAX_MESSAGE_LENGTH])
+                if cleaned_turn:
+                    conversation_messages.append({"role": turn.role, "content": cleaned_turn})
+        elif self._chat_repo is not None and payload.session_id:
+            try:
+                saved_turns = self._chat_repo.list_messages(payload.session_id)
+                for saved in saved_turns[-9:]:
+                    cleaned_saved = strip_pii(saved.content.strip()[:MAX_MESSAGE_LENGTH])
+                    if cleaned_saved:
+                        conversation_messages.append(
+                            {"role": saved.role, "content": cleaned_saved}
+                        )
+            except Exception:
+                pass
+        conversation_messages.append({"role": "user", "content": sanitized_msg})
+
+        # 7. Call LLMClient wrapper with function-calling tool declarations
         sys_prompt = SYSTEM_PROMPT_BN if lang == "bn" else SYSTEM_PROMPT_EN
         cards = []
         sources = []
@@ -173,7 +232,7 @@ class ChatService:
 
         try:
             llm_res = await self._llm.chat(
-                messages=[{"role": "user", "content": sanitized_msg}],
+                messages=conversation_messages,
                 tools=TOOL_DECLARATIONS,
                 system_prompt=sys_prompt,
             )
@@ -188,10 +247,13 @@ class ChatService:
                 try:
                     followup = await self._llm.chat(
                         messages=[
-                            {"role": "user", "content": sanitized_msg},
+                            *conversation_messages,
                             {
                                 "role": "user",
-                                "content": f"Verified tool results:\n{tool_context}",
+                                "content": (
+                                    f"Verified database/tool results:\n{tool_context}\n\n"
+                                    "Answer the user's question naturally using only these records."
+                                ),
                             },
                         ],
                         system_prompt=sys_prompt,
