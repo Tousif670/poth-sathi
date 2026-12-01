@@ -1,40 +1,38 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
-import { AlertTriangle, Bot, CheckCircle2, Send, ShieldAlert, User } from "lucide-react";
+import { useState, useSyncExternalStore } from "react";
+import {
+  AlertTriangle,
+  Bot,
+  CheckCircle2,
+  KeyRound,
+  Send,
+  Settings,
+  ShieldAlert,
+  Sparkles,
+  Trash2,
+  User,
+  X,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useAuth } from "@/context/AuthProvider";
 import { useLocale } from "@/context/LocaleProvider";
 import { ApiError } from "@/lib/api";
-import { runOfflineGroundedChat } from "@/lib/offlineChatEngine";
+import {
+  type ChatApiPayload,
+  type ChatCardPayload,
+  type ChatHistoryTurn,
+  type ChatSourcePayload,
+  getStoredGeminiApiKey,
+  resolveClientGeminiApiKey,
+  sendChatMessage,
+  setStoredGeminiApiKey,
+} from "@/lib/chatService";
 import { formatLocaleNumber } from "@/lib/utils";
 
-export interface ChatCardPayload {
-  type: "hotel" | "place" | "fare" | "beach_status";
-  data: Record<string, unknown>;
-}
-
-export interface ChatSourcePayload {
-  label: string;
-  source_id: string;
-  is_verified: boolean;
-}
-
-export interface ChatApiPayload {
-  answer_text: string;
-  language: "bn" | "en";
-  session_id?: string | null;
-  cards: ChatCardPayload[];
-  sources: ChatSourcePayload[];
-  severity?: "info" | "warning" | "error" | null;
-  tool_calls_used: string[];
-  fallback_used: boolean;
-  safety_triggered: boolean;
-  is_ai_resting: boolean;
-  status_note?: string;
-}
+export type { ChatApiPayload, ChatCardPayload, ChatSourcePayload };
 
 interface ConversationMessage {
   id: string;
@@ -48,20 +46,64 @@ export function ChatPanel() {
   const { session } = useAuth();
   const [input, setInput] = useState("");
   const [messages, setMessages] = useState<ConversationMessage[]>([]);
+  const [sessionId, setSessionId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [remainingLimit, setRemainingLimit] = useState<number>(50);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
 
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [apiKeyInput, setApiKeyInput] = useState("");
+  const [keyOverrideVersion, setKeyOverrideVersion] = useState(0);
+  const [keyStatusMsg, setKeyStatusMsg] = useState<string | null>(null);
+
+  const isClientHydrated = useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false,
+  );
+  const keySource =
+    isClientHydrated && keyOverrideVersion >= 0 ? resolveClientGeminiApiKey().source : "none";
+
+  const handleSaveApiKey = () => {
+    setStoredGeminiApiKey(apiKeyInput);
+    setKeyOverrideVersion((v) => v + 1);
+    const resolved = resolveClientGeminiApiKey();
+    setKeyStatusMsg(
+      resolved.key
+        ? t(
+            "Gemini API Key সফলভাবে আপনার ব্রাউজারে সংরক্ষিত হয়েছে।",
+            "Gemini API key saved safely in your browser.",
+          )
+        : t("সংরক্ষিত কী মুছে ফেলা হয়েছে।", "Custom API key cleared."),
+    );
+    setTimeout(() => setKeyStatusMsg(null), 3500);
+  };
+
+  const handleClearApiKey = () => {
+    setApiKeyInput("");
+    setStoredGeminiApiKey("");
+    setKeyOverrideVersion((v) => v + 1);
+    setKeyStatusMsg(
+      t("ব্রাউজারে সংরক্ষিত API Key মুছে ফেলা হয়েছে।", "Removed custom browser API key."),
+    );
+    setTimeout(() => setKeyStatusMsg(null), 3500);
+  };
+
   const samplePrompts = [
-    t("কলাতলী থেকে লাবণী বিচে যেতে কত ভাড়া?", "What is the fare from Kolatoli to Laboni Beach?"),
-    t("বাজেট ৩০০০ টাকার নিচে কলাতলীর হোটেল দেখান", "Hotels in Kolatoli under 3000 BDT with WiFi"),
-    t("আজ সমুদ্র সৈকত কি নিরাপদ?", "Is the beach safe for swimming today?"),
-    t("কাছের ফার্মেসি বা হাসপাতাল কোথায়?", "Where is the nearest pharmacy or hospital?"),
+    t("কলাতলী থেকে ইনানী ভাড়া কত?", "What is the fare from Kolatoli to Inani?"),
+    t("কক্সবাজারে ২ দিনের ভ্রমণ পরিকল্পনা দাও", "Give me a 2-day Cox's Bazar travel plan"),
+    t("হোটেল সাজেশন দাও", "Suggest hotels in Cox's Bazar"),
+    t("সুগন্ধা বিচ কোথায়?", "Where is Sugandha Beach located?"),
   ];
 
   const sendMessage = async (textToSend: string) => {
     const trimmed = textToSend.trim();
     if (!trimmed || loading) return;
+
+    const history: ChatHistoryTurn[] = messages.map((m) => ({
+      role: m.role,
+      content: m.text,
+    }));
 
     setMessages((prev) => [
       ...prev,
@@ -76,77 +118,19 @@ export function ChatPanel() {
     setErrorBanner(null);
 
     try {
-      const apiBase = (process.env.NEXT_PUBLIC_API_URL?.trim() || "http://localhost:8000").replace(
-        /\/+$/,
-        "",
-      );
-      const headers: Record<string, string> = {
-        "Content-Type": "application/json",
-        Accept: "application/json",
-      };
-      if (session?.idToken) {
-        headers["Authorization"] = `Bearer ${session.idToken}`;
-      }
-
-      const resp = await fetch(`${apiBase}/api/v1/chat/messages`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
-          message: trimmed,
-          language: locale,
-        }),
+      const result = await sendChatMessage({
+        message: trimmed,
+        locale,
+        history,
+        sessionId,
+        idToken: session?.idToken ?? null,
       });
 
-      const remHeader = resp.headers.get("X-RateLimit-Remaining");
-      if (remHeader && !isNaN(Number(remHeader))) {
-        setRemainingLimit(Number(remHeader));
+      if (result.rateLimitRemaining !== undefined) {
+        setRemainingLimit(result.rateLimitRemaining);
       }
-
-      if (!resp.ok) {
-        const errBody = await resp.json().catch(() => null);
-        const msg =
-          locale === "bn"
-            ? errBody?.error?.message_bn || "অনুরোধ ব্যর্থ হয়েছে।"
-            : errBody?.error?.message_en || "Request failed.";
-        throw new ApiError({
-          code: errBody?.error?.code || "CHAT_ERROR",
-          messageBn: msg,
-          messageEn: msg,
-          status: resp.status,
-        });
-      }
-
-      const rawData = (await resp.json()) as Partial<ChatApiPayload>;
-      const safeCards = Array.isArray(rawData.cards) ? rawData.cards : [];
-      const safeSources = Array.isArray(rawData.sources) ? rawData.sources : [];
-      const safeTools = Array.isArray(rawData.tool_calls_used) ? rawData.tool_calls_used : [];
-
-      let chatData: ChatApiPayload = {
-        answer_text:
-          typeof rawData.answer_text === "string" && rawData.answer_text.trim()
-            ? rawData.answer_text
-            : "",
-        language: rawData.language === "en" || rawData.language === "bn" ? rawData.language : locale,
-        session_id: rawData.session_id ?? null,
-        cards: safeCards,
-        sources: safeSources,
-        severity: rawData.severity ?? null,
-        tool_calls_used: safeTools,
-        fallback_used: Boolean(rawData.fallback_used),
-        safety_triggered: Boolean(rawData.safety_triggered),
-        is_ai_resting: Boolean(rawData.is_ai_resting),
-      };
-
-      // If backend returned an ungrounded AI resting stub without cards, enrich with Client-Side Tier 0 engine
-      if (
-        !chatData.answer_text ||
-        (chatData.is_ai_resting && chatData.cards.length === 0 && !chatData.safety_triggered)
-      ) {
-        const offlineRes = await runOfflineGroundedChat(trimmed, locale);
-        chatData = {
-          ...offlineRes,
-          session_id: chatData.session_id,
-        };
+      if (result.payload.session_id) {
+        setSessionId(result.payload.session_id);
       }
 
       setMessages((prev) => [
@@ -154,25 +138,20 @@ export function ChatPanel() {
         {
           id: `a_${prev.length + 1}`,
           role: "assistant",
-          text: chatData.answer_text,
-          meta: chatData,
+          text: result.payload.answer_text,
+          meta: result.payload,
         },
       ]);
     } catch (err: unknown) {
       if (err instanceof ApiError && err.status >= 400 && err.status < 500) {
         setErrorBanner(locale === "bn" ? err.messageBn : err.messageEn);
       } else {
-        // Offline / static hosting Tier 0 Grounded Intent Engine
-        const offlineRes = await runOfflineGroundedChat(trimmed, locale);
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: `a_${prev.length + 1}`,
-            role: "assistant",
-            text: offlineRes.answer_text,
-            meta: offlineRes,
-          },
-        ]);
+        setErrorBanner(
+          t(
+            "বার্তা পাঠাতে সমস্যা হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।",
+            "Unable to process your message right now. Please try again.",
+          ),
+        );
       }
     } finally {
       setLoading(false);
@@ -181,7 +160,7 @@ export function ChatPanel() {
 
   return (
     <Card className="flex flex-col border-feature-chat-border">
-      <CardHeader className="flex flex-row items-center justify-between border-b border-feature-chat-border/60 bg-feature-chat-tint/50 pb-4">
+      <CardHeader className="flex flex-col gap-3 border-b border-feature-chat-border/60 bg-feature-chat-tint/50 pb-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <CardTitle className="flex items-center gap-2 text-lg text-feature-chat dark:text-violet-300">
             <Bot className="h-5 w-5" />
@@ -195,14 +174,111 @@ export function ChatPanel() {
           </CardDescription>
         </div>
 
-        <span
-          className="rounded-full border border-feature-chat-border bg-feature-chat-tint px-3 py-1 text-xs font-bold text-feature-chat dark:text-violet-300"
-          data-testid="daily-limit-badge"
-        >
-          {t("বাকি মেসেজ:", "Daily Remaining:")} {formatLocaleNumber(remainingLimit, locale)}/
-          {formatLocaleNumber(50, locale)}
-        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <span
+            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
+              keySource !== "none"
+                ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                : "border-feature-chat-border bg-card text-muted-foreground"
+            }`}
+          >
+            <Sparkles className="h-3 w-3" />
+            <span>
+              {keySource !== "none"
+                ? t("Gemini AI সক্রিয়", "Gemini AI Ready")
+                : t("অফলাইন/ব্যাকএন্ড মোড", "Backend / Offline Mode")}
+            </span>
+          </span>
+
+          <span
+            className="rounded-full border border-feature-chat-border bg-feature-chat-tint px-3 py-1 text-xs font-bold text-feature-chat dark:text-violet-300"
+            data-testid="daily-limit-badge"
+          >
+            {t("বাকি মেসেজ:", "Daily Remaining:")} {formatLocaleNumber(remainingLimit, locale)}/
+            {formatLocaleNumber(50, locale)}
+          </span>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (!settingsOpen) {
+                setApiKeyInput(getStoredGeminiApiKey());
+              }
+              setSettingsOpen((prev) => !prev);
+            }}
+            title={t("Gemini API সেটিংস", "Gemini API Settings")}
+            aria-label={t("Gemini API সেটিংস", "Gemini API Settings")}
+            data-testid="chat-ai-settings-btn"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-feature-chat-border bg-card text-feature-chat transition-colors hover:bg-feature-chat hover:text-white dark:text-violet-300"
+          >
+            {settingsOpen ? <X className="h-4 w-4" /> : <Settings className="h-4 w-4" />}
+          </button>
+        </div>
       </CardHeader>
+
+      {settingsOpen && (
+        <div className="border-b border-feature-chat-border/60 bg-muted/40 px-6 py-3.5 text-xs">
+          <div className="flex items-center gap-1.5 font-semibold text-feature-chat dark:text-violet-300">
+            <KeyRound className="h-3.5 w-3.5" />
+            <span>
+              {t(
+                "Gemini API Key সেটিংস (স্ট্যাটিক/অফলাইন হোস্টিংয়ের জন্য)",
+                "Gemini API Key Settings (for GitHub Pages / standalone mode)",
+              )}
+            </span>
+          </div>
+          <p className="mt-1 text-muted-foreground">
+            {t(
+              "ব্যাকএন্ড সার্ভার বন্ধ থাকলে সরাসরি Gemini 2.5 Flash ব্যবহারের জন্য আপনার ফ্রি Google AI Studio API Key দিন। কী শুধুমাত্র আপনার ব্রাউজারের localStorage-এ সংরক্ষিত থাকে।",
+              "Enter a free Google AI Studio API key to connect directly to Gemini 2.5 Flash when the FastAPI backend isn't running. Stored locally in your browser only.",
+            )}
+          </p>
+          <div className="mt-2.5 flex flex-col gap-2 sm:flex-row">
+            <input
+              type="password"
+              value={apiKeyInput}
+              onChange={(e) => setApiKeyInput(e.target.value)}
+              placeholder={
+                keySource === "env"
+                  ? t(
+                      "এনভায়রনমেন্ট কী সক্রিয় আছে (ওভাররাইড করতে নতুন কী দিন)...",
+                      "Environment API key active (paste key here to override)...",
+                    )
+                  : "AIzaSy..."
+              }
+              className="flex-1 rounded-lg border border-feature-chat-border bg-background px-3 py-1.5 text-xs focus:border-feature-chat focus:outline-none"
+              data-testid="gemini-api-key-input"
+            />
+            <div className="flex gap-2">
+              <Button
+                type="button"
+                size="sm"
+                onClick={handleSaveApiKey}
+                className="h-8 bg-feature-chat px-3 text-xs text-white hover:bg-feature-chat-hover"
+              >
+                {t("সংরক্ষণ", "Save Key")}
+              </Button>
+              {getStoredGeminiApiKey() && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={handleClearApiKey}
+                  className="h-8 gap-1 px-2.5 text-xs"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>{t("মুছুন", "Clear")}</span>
+                </Button>
+              )}
+            </div>
+          </div>
+          {keyStatusMsg && (
+            <p className="mt-2 font-medium text-emerald-600 dark:text-emerald-400">
+              {keyStatusMsg}
+            </p>
+          )}
+        </div>
+      )}
 
       <CardContent className="space-y-4 pt-4">
         {messages.length === 0 && (
@@ -277,10 +353,20 @@ export function ChatPanel() {
                         <span className="font-bold uppercase text-feature-chat dark:text-violet-300">
                           {card.type}:{" "}
                         </span>
-                        <span>{String(card.data?.name || card.data?.zone_name || card.data?.origin || "")}</span>
+                        <span>
+                          {String(card.data?.name || card.data?.zone_name || card.data?.origin || "")}
+                        </span>
+                        {card.data?.address !== undefined && (
+                          <span className="ml-1.5 text-muted-foreground">
+                            ({String(card.data.address)})
+                          </span>
+                        )}
                         {card.data?.price_min_bdt !== undefined && (
                           <span className="ml-2 font-semibold text-feature-hotels">
                             ৳{String(card.data.price_min_bdt)}
+                            {card.data?.price_max_bdt !== undefined
+                              ? `–৳${String(card.data.price_max_bdt)}`
+                              : ""}
                           </span>
                         )}
                         {card.data?.min_fare_bdt !== undefined && (
@@ -300,9 +386,9 @@ export function ChatPanel() {
 
                 {msg.meta && Array.isArray(msg.meta.sources) && msg.meta.sources.length > 0 && (
                   <div className="mt-2.5 flex flex-wrap gap-1.5 border-t border-feature-chat-border/50 pt-2">
-                    {msg.meta.sources.map((src) => (
+                    {msg.meta.sources.map((src, sIdx) => (
                       <span
-                        key={src.source_id}
+                        key={`${src.source_id}-${sIdx}`}
                         className="inline-flex items-center gap-1 rounded-full border border-border bg-card px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground shadow-2xs"
                       >
                         <CheckCircle2 className="h-3 w-3 text-feature-nearby" />
@@ -374,7 +460,7 @@ export function ChatPanel() {
             onChange={(e) => setInput(e.target.value)}
             placeholder={t(
               "বাংলা বা ইংরেজিতে আপনার প্রশ্ন লিখুন (সর্বোচ্চ ২০০০ অক্ষর)...",
-              "Ask about Cox's Bazar hotels, fares, safety, or nearby places...",
+              "Ask about Cox's Bazar hotels, fares, locations, itineraries, or safety...",
             )}
             className="flex-1 rounded-xl border border-feature-chat-border bg-background px-4 py-2.5 text-sm focus:border-feature-chat focus:outline-none"
             data-testid="chat-input"

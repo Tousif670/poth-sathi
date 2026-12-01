@@ -20,6 +20,7 @@ STATIC_OUT_DIR = REPO_ROOT / "frontend" / "public" / "static"
 TIER0_MAPPINGS: list[tuple[str, str]] = [
     ("hotels.json", "hotels.json"),
     ("places.json", "places.json"),
+    ("places.json", "nearby.json"),
     ("transport_routes.json", "fares.json"),
     ("beach_status.json", "beach_status.json"),
     ("emergency_contacts.json", "emergency.json"),
