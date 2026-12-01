@@ -77,8 +77,31 @@ def _cosine_similarity(vec_a: list[float], vec_b: list[float]) -> float:
     return dot / (norm_a * norm_b)
 
 
+_KB_STOPWORDS = {
+    "cox",
+    "coxs",
+    "bazar",
+    "কক্সবাজার",
+    "কক্সবাজারে",
+    "কক্সবাজারের",
+    "the",
+    "and",
+    "for",
+    "what",
+    "where",
+    "how",
+    "about",
+    "location",
+    "locations",
+    "লোকেশন",
+    "কোথায়",
+    "কোথায়",
+}
+
+
 def _tokenize(text: str) -> list[str]:
-    return [tok for tok in re.split(r"[\s,।?!.;:()\"']+", text.lower()) if len(tok) >= 2]
+    raw_tokens = [tok for tok in re.split(r"[\s,।?!.;:()\"'’]+", text.lower()) if len(tok) >= 2]
+    return [tok for tok in raw_tokens if tok not in _KB_STOPWORDS]
 
 
 class RAGService:
@@ -197,7 +220,48 @@ class RAGService:
         is_hotel = any(
             k in q for k in ["hotel", "হোটেল", "resort", "রিসোর্ট", "রুম", "room", "থাকার"]
         )
-        is_beach = any(
+        is_location_query = any(
+            k in q
+            for k in [
+                "location",
+                "locations",
+                "লোকেশন",
+                "কোথায়",
+                "কোথায়",
+                "where",
+                "ঠিকানা",
+                "address",
+                "দূরত্ব",
+                "distance",
+                "map",
+                "ম্যাপ",
+                "মানচিত্র",
+                "nearby",
+                "কাছের",
+                "কাছাকাছি",
+                "আশেপাশে",
+                "স্থান",
+                "জায়গা",
+                "জায়গা",
+                "places",
+            ]
+        )
+        is_nearby = is_location_query or any(
+            k in q
+            for k in [
+                "hospital",
+                "হাসপাতাল",
+                "pharmacy",
+                "ফার্মেসি",
+                "atm",
+                "এটিএম",
+                "police",
+                "পুলিশ",
+                "mosque",
+                "মসজিদ",
+            ]
+        )
+        is_beach = not is_location_query and any(
             k in q
             for k in [
                 "flag",
@@ -213,21 +277,6 @@ class RAGService:
                 "status",
                 "নিরাপদ",
                 "safe",
-            ]
-        )
-        is_nearby = any(
-            k in q
-            for k in [
-                "hospital",
-                "হাসপাতাল",
-                "pharmacy",
-                "ফার্মেসি",
-                "atm",
-                "এটিএম",
-                "police",
-                "পুলিশ",
-                "mosque",
-                "মসজিদ",
             ]
         )
 
@@ -305,17 +354,18 @@ class RAGService:
             tool_names.extend(exec_res.tool_names)
             lines.extend(exec_res.summary_lines)
 
-        # Step 2: RAG search over kb_chunks
-        kb_matches = self.search(query=query, lang=lang, top_k=3)
-        for m in kb_matches:
-            lines.append(m.text)
-            sources.append(
-                ChatSource(
-                    label=f"Knowledge Base ({m.category})",
-                    source_id=f"kb_chunks/{m.chunk_id}",
-                    is_verified=m.is_verified,
+        # Step 2: RAG search over kb_chunks (only if no specific tool cards matched)
+        if not cards:
+            kb_matches = self.search(query=query, lang=lang, top_k=2)
+            for m in kb_matches:
+                lines.append(m.text)
+                sources.append(
+                    ChatSource(
+                        label=f"Knowledge Base ({m.category})",
+                        source_id=f"kb_chunks/{m.chunk_id}",
+                        is_verified=m.is_verified,
+                    )
                 )
-            )
 
         has_grounded_data = bool(cards or lines)
         is_resting = True if quota_exhausted else not has_grounded_data

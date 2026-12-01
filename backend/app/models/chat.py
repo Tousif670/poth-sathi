@@ -8,10 +8,16 @@ CardType = Literal["hotel", "place", "fare", "beach_status"]
 SeverityLevel = Literal["info", "warning", "error"]
 
 
+class ChatHistoryTurn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str
+
+
 class ChatRequest(BaseModel):
     message: str
     session_id: str | None = None
     language: ChatLanguage | None = None
+    history: list[ChatHistoryTurn] = Field(default_factory=list)
 
 
 class ChatCard(BaseModel):

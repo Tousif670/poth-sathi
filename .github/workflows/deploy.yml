@@ -36,6 +36,8 @@ jobs:
         working-directory: frontend
         env:
           GITHUB_PAGES: "true"
+          NEXT_PUBLIC_API_URL: ${{ secrets.NEXT_PUBLIC_API_URL }}
+          NEXT_PUBLIC_GEMINI_API_KEY: ${{ secrets.NEXT_PUBLIC_GEMINI_API_KEY || secrets.GEMINI_API_KEY }}
         run: npm run build
 
       - name: Add .nojekyll

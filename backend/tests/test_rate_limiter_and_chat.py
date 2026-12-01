@@ -2,10 +2,31 @@ from fastapi.testclient import TestClient
 
 from app.api.v1.chat import get_chat_service
 from app.core.auth import get_optional_user
-from app.core.llm_client import FakeLLMClient
+from app.core.llm_client import FakeLLMClient, _build_gemini_contents, _normalize_model_id
 from app.core.rate_limiter import RateLimiter
 from app.models.user import UserContext
 from app.services.chat_service import ChatService, strip_pii
+
+
+def test_normalize_model_id_uses_active_gemini_2_5_flash() -> None:
+    assert _normalize_model_id(None) == "gemini-2.5-flash"
+    assert _normalize_model_id("your_model_placeholder") == "gemini-2.5-flash"
+    assert _normalize_model_id("models/gemini-2.5-flash") == "gemini-2.5-flash"
+    assert _normalize_model_id("gemini-1.5-flash") == "gemini-2.5-flash"
+
+
+def test_build_gemini_contents_alternates_roles_and_merges_consecutive() -> None:
+    contents = _build_gemini_contents(
+        [
+            {"role": "assistant", "content": "Leading model msg ignored"},
+            {"role": "user", "content": "location"},
+            {"role": "assistant", "content": "Sugandha is central."},
+            {"role": "user", "content": "fare to Inani?"},
+            {"role": "user", "content": "Verified tool results: 50-80 BDT"},
+        ]
+    )
+    assert [c["role"] for c in contents] == ["user", "model", "user"]
+    assert len(contents[-1]["parts"]) == 2
 
 
 def test_strip_pii_removes_emails_and_phones() -> None:

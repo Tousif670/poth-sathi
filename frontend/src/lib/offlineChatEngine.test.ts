@@ -94,4 +94,48 @@ describe("runOfflineGroundedChat (Client-Side Tier 0 Engine)", () => {
     expect(sosEn.safety_triggered).toBe(true);
     expect(sosEn.answer_text).toContain("999");
   });
+
+  it("6. never dumps all 4 generic kb_chunks together and produces distinct answers for location, fare, itinerary, and hotel queries", async () => {
+    const locRes = await runOfflineGroundedChat("location", "bn");
+    expect(locRes.language).toBe("en");
+    expect(locRes.answer_text).toContain("Kolatoli");
+    expect(locRes.answer_text).toContain("Sugandha");
+    expect(locRes.answer_text).toContain("Inani");
+    expect(locRes.sources.some((s) => s.source_id.startsWith("kb_chunks/EXAMPLE_kb_004"))).toBe(false);
+    expect(locRes.cards.length).toBeGreaterThanOrEqual(1);
+    expect(locRes.cards[0]?.type).toBe("place");
+
+    const sugandhaLocRes = await runOfflineGroundedChat("সুগন্ধা বিচ কোথায়?", "bn");
+    expect(sugandhaLocRes.language).toBe("bn");
+    expect(sugandhaLocRes.answer_text).toContain("সুগন্ধা");
+    expect(sugandhaLocRes.answer_text).toContain("21.4250°N");
+    expect(sugandhaLocRes.sources.some((s) => s.source_id.startsWith("kb_chunks/"))).toBe(false);
+
+    const fareRes = await runOfflineGroundedChat("কলাতলী থেকে ইনানী ভাড়া কত?", "bn");
+    expect(fareRes.cards.every((c) => c.type === "fare")).toBe(true);
+    expect(fareRes.cards.length).toBeLessThanOrEqual(2);
+
+    const planRes = await runOfflineGroundedChat("কক্সবাজারে ২ দিনের ভ্রমণ পরিকল্পনা দাও", "bn");
+    expect(planRes.answer_text).toContain("দিন ১");
+    expect(planRes.answer_text).toContain("দিন ২");
+
+    const hotelSuggestRes = await runOfflineGroundedChat("হোটেল সাজেশন দাও", "bn");
+    expect(hotelSuggestRes.cards.every((c) => c.type === "hotel")).toBe(true);
+    expect(hotelSuggestRes.cards.length).toBeLessThanOrEqual(2);
+
+    // Ensure all 4 answers are completely distinct
+    const uniqueAnswers = new Set([
+      locRes.answer_text,
+      fareRes.answer_text,
+      planRes.answer_text,
+      hotelSuggestRes.answer_text,
+    ]);
+    expect(uniqueAnswers.size).toBe(4);
+
+    // Unmatched query asks polite clarification instead of dumping kb_chunks
+    const unknownRes = await runOfflineGroundedChat("হ্যালো কেমন আছো", "bn");
+    expect(unknownRes.sources).toHaveLength(0);
+    expect(unknownRes.answer_text).toContain("হোটেল");
+    expect(unknownRes.answer_text).toContain("Gemini API Key");
+  });
 });

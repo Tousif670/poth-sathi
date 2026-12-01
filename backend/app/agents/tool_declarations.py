@@ -30,22 +30,21 @@ TOOL_DECLARATIONS: list[dict[str, Any]] = [
     {
         "name": "find_nearby",
         "description": (
-            "Find nearby essential places in Cox's Bazar by category (hospital, pharmacy, "
-            "atm, mosque, police)."
+            "Find Cox's Bazar locations, beach zones, and nearby essential places by category "
+            "(hospital, pharmacy, atm, mosque, police, or all)."
         ),
         "parameters": {
             "type": "OBJECT",
             "properties": {
                 "category": {
                     "type": "STRING",
-                    "enum": ["hospital", "pharmacy", "atm", "mosque", "police"],
-                    "description": "Essential place category",
+                    "enum": ["hospital", "pharmacy", "atm", "mosque", "police", "all"],
+                    "description": "Place category (use 'all' for general location queries)",
                 },
                 "latitude": {"type": "NUMBER", "description": "Optional user latitude"},
                 "longitude": {"type": "NUMBER", "description": "Optional user longitude"},
                 "limit": {"type": "INTEGER", "description": "Max results (default 5)"},
             },
-            "required": ["category"],
         },
     },
     {
