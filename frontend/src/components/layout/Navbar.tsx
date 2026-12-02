@@ -7,7 +7,6 @@ import {
   Compass,
   Hotel,
   LayoutDashboard,
-  LogIn,
   LogOut,
   MapPin,
   MessageSquare,
@@ -126,8 +125,12 @@ export function Navbar() {
             </span>
             <span className="flex items-center gap-1.5 whitespace-nowrap">
               <span className="text-primary dark:text-teal-400">পথসাথী</span>
-              <span className="text-muted-foreground/50 font-normal">|</span>
-              <span>PothSathi</span>
+              {isVerified && (
+                <>
+                  <span className="text-muted-foreground/50 font-normal">|</span>
+                  <span>PothSathi</span>
+                </>
+              )}
             </span>
           </Link>
 
@@ -162,24 +165,27 @@ export function Navbar() {
         </div>
 
         <div className="flex items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="icon-sm"
-            onClick={toggleDarkMode}
-            aria-label={t("থিম পরিবর্তন করুন", "Toggle color theme")}
-            title={t("থিম পরিবর্তন করুন", "Toggle color theme")}
-          >
-            {darkMode ? (
-              <Sun className="h-4 w-4 text-amber-400" />
-            ) : (
-              <Moon className="h-4 w-4 text-muted-foreground" />
-            )}
-          </Button>
+          {/* Signed-out (landing) header stays minimal: brand + language switcher only */}
+          {isVerified && (
+            <Button
+              type="button"
+              variant="outline"
+              size="icon-sm"
+              onClick={toggleDarkMode}
+              aria-label={t("থিম পরিবর্তন করুন", "Toggle color theme")}
+              title={t("থিম পরিবর্তন করুন", "Toggle color theme")}
+            >
+              {darkMode ? (
+                <Sun className="h-4 w-4 text-amber-400" />
+              ) : (
+                <Moon className="h-4 w-4 text-muted-foreground" />
+              )}
+            </Button>
+          )}
 
           <LangToggle />
 
-          {isVerified && user ? (
+          {isVerified && user && (
             <div className="flex items-center gap-1.5">
               <Link
                 href="/auth"
@@ -208,17 +214,6 @@ export function Navbar() {
                 <span>{messages.auth.signOut}</span>
               </Button>
             </div>
-          ) : (
-            <Link href="/auth" data-testid="navbar-login-link">
-              <Button
-                type="button"
-                size="sm"
-                className="gap-1.5 bg-primary text-primary-foreground hover:bg-primary-hover"
-              >
-                <LogIn className="h-3.5 w-3.5" />
-                <span>{messages.nav.auth}</span>
-              </Button>
-            </Link>
           )}
         </div>
       </div>
