@@ -232,3 +232,27 @@
     @apply font-sans;
   }
 }
+
+/* Landing page: slow Ken Burns drift on the full-page scenic background. */
+@keyframes scenic-kenburns {
+  0% {
+    transform: scale(1.04) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: scale(1.12) translate3d(-1.5%, -1%, 0);
+  }
+  100% {
+    transform: scale(1.04) translate3d(0, 0, 0);
+  }
+}
+
+.scenic-kenburns {
+  animation: scenic-kenburns 18s ease-in-out infinite;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scenic-kenburns {
+    animation: none;
+  }
+}

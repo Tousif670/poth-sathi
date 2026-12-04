@@ -33,7 +33,7 @@ import {
   OTP_RESEND_COOLDOWN_SECONDS,
   isValidEmailAddress,
 } from "@/lib/firebase";
-import { type Locale, toBengaliDigits } from "@/lib/utils";
+import { cn, type Locale, toBengaliDigits } from "@/lib/utils";
 
 type AuthMode = "login" | "register";
 
@@ -42,9 +42,18 @@ const AUTH_CHANNEL: ContactChannel = "email";
 
 export function AuthVerificationPanel({
   redirectPath = "/dashboard",
+  variant = "default",
 }: {
   redirectPath?: string;
+  /** "glass" renders a frosted-glass card for use over photo backgrounds. */
+  variant?: "default" | "glass";
 }) {
+  const cardClassName = cn(
+    "border-feature-home-border shadow-md",
+    variant === "glass"
+      ? "border-white/40 bg-white/90 shadow-2xl shadow-black/30 backdrop-blur-md dark:border-white/10 dark:bg-slate-900/85"
+      : "bg-card",
+  );
   const router = useRouter();
   const { locale, setLocale, messages, t } = useLocale();
   const {
@@ -263,7 +272,7 @@ export function AuthVerificationPanel({
   if (pendingVerification) {
     return (
       <Card
-        className="border-feature-home-border bg-card shadow-md"
+        className={cardClassName}
         data-testid="otp-verification-card"
       >
         <CardHeader className="space-y-2 border-b border-feature-home-border/60 bg-feature-home-tint/60">
@@ -425,7 +434,7 @@ export function AuthVerificationPanel({
 
   // Step 1: Login & Registration Form (email only)
   return (
-    <Card className="border-feature-home-border bg-card shadow-md" data-testid="auth-gate-card">
+    <Card className={cardClassName} data-testid="auth-gate-card">
       <CardHeader className="space-y-4 border-b border-border bg-muted/30">
         {/* Login vs Registration Tab Switch */}
         <div className="grid grid-cols-2 gap-2 rounded-xl bg-muted p-1">

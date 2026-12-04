@@ -1,13 +1,14 @@
 "use client";
 
 /**
- * ScenicShowcase — classy bento gallery of 3 Cox's Bazar coastal photos.
+ * ScenicBackground — full-viewport, 3-panel split background of Cox's Bazar.
  *
- * Photos live in `frontend/public/images/` and are statically imported so
- * Next.js resolves the correct URL (including the GitHub Pages basePath) and
- * generates a blur placeholder. Each card keeps a soft gradient underneath the
- * photo, and if an image ever fails to load the gradient is shown instead, so
- * a broken image icon never appears.
+ * The three photos sit edge-to-edge behind the landing content: three
+ * full-height vertical panels on desktop, three stacked bands on mobile.
+ * Photos are statically imported so Next.js resolves the correct URL
+ * (including the GitHub Pages basePath) and generates blur placeholders.
+ * Each panel keeps a coastal gradient underneath, so if an image fails to
+ * load the gradient shows instead of a broken image icon.
  */
 
 import Image, { type StaticImageData } from "next/image";
@@ -60,26 +61,23 @@ const SCENES: Scene[] = [
   },
 ];
 
-function SceneCard({
+function ScenePanel({
   scene,
   locale,
-  priority = false,
-  sizes,
-  className,
+  index,
 }: {
   scene: Scene;
   locale: Locale;
-  priority?: boolean;
-  sizes: string;
-  className?: string;
+  index: number;
 }) {
   const [failed, setFailed] = useState(false);
 
   return (
     <figure
       className={cn(
-        "group relative overflow-hidden rounded-2xl border border-border/60 shadow-md shadow-black/5",
-        className,
+        "relative h-full w-full overflow-hidden",
+        // Hairline dividers between panels for a crisp editorial split.
+        index > 0 && "border-t border-white/15 lg:border-l lg:border-t-0",
       )}
       style={{ backgroundImage: scene.gradient }}
       data-testid={`landing-scene-${scene.id}`}
@@ -89,49 +87,38 @@ function SceneCard({
           src={scene.image}
           alt={scene.alt[locale]}
           fill
-          sizes={sizes}
-          priority={priority}
+          priority
+          sizes="(min-width: 1024px) 34vw, 100vw"
           placeholder="blur"
           onError={() => setFailed(true)}
-          className="object-cover transition-transform duration-500 ease-out group-hover:scale-105"
+          className="scenic-kenburns object-cover"
+          style={{ animationDelay: `${index * -6}s` }}
         />
       )}
-      {/* Soft bottom fade so the caption stays legible on bright photos. */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-black/35 to-transparent" />
-      <figcaption className="absolute bottom-3 left-3 max-w-[calc(100%-1.5rem)] truncate rounded-full border border-white/25 bg-white/15 px-3 py-1 text-xs font-medium text-white shadow-sm backdrop-blur-md sm:text-sm">
+      <figcaption className="absolute bottom-4 left-4 hidden max-w-[calc(100%-2rem)] truncate rounded-full border border-white/25 bg-white/10 px-3 py-1 text-xs font-medium tracking-wide text-white/90 shadow-sm backdrop-blur-md lg:block">
         {scene.caption[locale]}
       </figcaption>
     </figure>
   );
 }
 
-export function ScenicShowcase({ locale }: { locale: Locale }) {
-  const [featured, second, third] = SCENES;
-
+export function ScenicBackground({ locale }: { locale: Locale }) {
   return (
     <div
-      className="grid grid-cols-2 gap-3 sm:grid-cols-5 sm:grid-rows-2 sm:gap-4"
-      data-testid="landing-scenic-showcase"
+      className="pointer-events-none absolute inset-0 -z-10 overflow-hidden bg-slate-950"
+      data-testid="landing-scenic-background"
     >
-      <SceneCard
-        scene={featured}
-        locale={locale}
-        priority
-        sizes="(min-width: 1024px) 340px, (min-width: 640px) 60vw, 100vw"
-        className="col-span-2 aspect-[4/3] sm:col-span-3 sm:row-span-2 sm:aspect-auto sm:min-h-[340px] lg:min-h-[380px]"
-      />
-      <SceneCard
-        scene={second}
-        locale={locale}
-        sizes="(min-width: 1024px) 220px, (min-width: 640px) 40vw, 50vw"
-        className="aspect-[4/5] sm:col-span-2 sm:aspect-auto"
-      />
-      <SceneCard
-        scene={third}
-        locale={locale}
-        sizes="(min-width: 1024px) 220px, (min-width: 640px) 40vw, 50vw"
-        className="aspect-[4/5] sm:col-span-2 sm:aspect-auto"
-      />
+      <div className="grid h-full w-full grid-rows-3 lg:grid-cols-3 lg:grid-rows-1">
+        {SCENES.map((scene, i) => (
+          <ScenePanel key={scene.id} scene={scene} locale={locale} index={i} />
+        ))}
+      </div>
+
+      {/* Coastal overlay: dark teal wash + left-weighted shade for the brand copy. */}
+      <div className="absolute inset-0 bg-slate-950/45" />
+      <div className="absolute inset-0 bg-gradient-to-br from-teal-950/60 via-slate-950/20 to-cyan-950/50" />
+      <div className="absolute inset-0 bg-gradient-to-r from-slate-950/55 via-transparent to-transparent" />
+      <div className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-slate-950/60 to-transparent" />
     </div>
   );
 }
