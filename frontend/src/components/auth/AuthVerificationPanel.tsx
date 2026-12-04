@@ -11,7 +11,6 @@ import {
   KeyRound,
   LogIn,
   Mail,
-  Phone,
   RefreshCw,
   ShieldCheck,
   User,
@@ -32,13 +31,14 @@ import { useLocale } from "@/context/LocaleProvider";
 import {
   type ContactChannel,
   OTP_RESEND_COOLDOWN_SECONDS,
-  isValidBdPhone,
   isValidEmailAddress,
-  normalizeBdPhone,
 } from "@/lib/firebase";
 import { type Locale, toBengaliDigits } from "@/lib/utils";
 
 type AuthMode = "login" | "register";
+
+// Email (Gmail) is the sole sign-in / registration method on this form.
+const AUTH_CHANNEL: ContactChannel = "email";
 
 export function AuthVerificationPanel({
   redirectPath = "/dashboard",
@@ -56,13 +56,10 @@ export function AuthVerificationPanel({
     resendOtp,
     cancelPendingVerification,
     verifyRegistrationOtp,
-    signInWithGoogle,
   } = useAuth();
 
   const [mode, setMode] = useState<AuthMode>("login");
-  const [channel, setChannel] = useState<ContactChannel>("email");
   const [emailInput, setEmailInput] = useState("");
-  const [phoneInput, setPhoneInput] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [displayName, setDisplayName] = useState("");
@@ -92,8 +89,8 @@ export function AuthVerificationPanel({
   const mapAuthError = (raw: string): string => {
     if (raw.includes("ACCOUNT_ALREADY_EXISTS") || raw.includes("EMAIL_EXISTS")) {
       return t(
-        "এই ইমেইল বা ফোন নম্বর দিয়ে ইতিমধ্যে একটি অ্যাকাউন্ট খোলা হয়েছে। লগইন ট্যাবে চেষ্টা করুন।",
-        "An account with this Gmail or Phone number already exists. Please sign in instead.",
+        "এই ইমেইল দিয়ে ইতিমধ্যে একটি অ্যাকাউন্ট খোলা হয়েছে। লগইন ট্যাবে চেষ্টা করুন।",
+        "An account with this email already exists. Please sign in instead.",
       );
     }
     if (raw.includes("INVALID_OTP_CODE")) {
@@ -114,8 +111,8 @@ export function AuthVerificationPanel({
       raw.includes("INVALID_LOGIN_CREDENTIALS")
     ) {
       return t(
-        "ইমেইল/ফোন নম্বর অথবা পাসওয়ার্ড সঠিক নয়। আবার যাচাই করুন।",
-        "Incorrect Gmail/Phone or password. Please check your credentials.",
+        "ইমেইল অথবা পাসওয়ার্ড সঠিক নয়। আবার যাচাই করুন।",
+        "Incorrect email or password. Please check your credentials.",
       );
     }
     return t(
@@ -129,28 +126,16 @@ export function AuthVerificationPanel({
     setFormError(null);
     setStatusMessage(null);
 
-    const activeContact = channel === "email" ? emailInput.trim() : phoneInput.trim();
+    const activeContact = emailInput.trim();
 
-    if (channel === "email") {
-      if (!isValidEmailAddress(activeContact)) {
-        setFormError(
-          t(
-            "অনুগ্রহ করে একটি সঠিক জিমেইল বা ইমেইল ঠিকানা লিখুন (যেমন: tourist@gmail.com)।",
-            "Please enter a valid Gmail or email address (e.g., tourist@gmail.com).",
-          ),
-        );
-        return;
-      }
-    } else {
-      if (!isValidBdPhone(activeContact)) {
-        setFormError(
-          t(
-            "অনুগ্রহ করে সঠিক বাংলাদেশি মোবাইল নম্বর লিখুন (যেমন: +8801712345678 বা 01712345678)।",
-            "Please enter a valid Bangladesh mobile number (e.g., +8801712345678 or 01712345678).",
-          ),
-        );
-        return;
-      }
+    if (!isValidEmailAddress(activeContact)) {
+      setFormError(
+        t(
+          "অনুগ্রহ করে একটি সঠিক জিমেইল বা ইমেইল ঠিকানা লিখুন (যেমন: tourist@gmail.com)।",
+          "Please enter a valid Gmail or email address (e.g., tourist@gmail.com).",
+        ),
+      );
+      return;
     }
 
     if (password.length < 6) {
@@ -192,22 +177,17 @@ export function AuthVerificationPanel({
       try {
         const pending = initiateRegistration({
           contact: activeContact,
-          channel,
+          channel: AUTH_CHANNEL,
           password,
           displayName: displayName.trim(),
         });
         setOtpInput("");
         setCooldown(OTP_RESEND_COOLDOWN_SECONDS);
         setStatusMessage(
-          channel === "email"
-            ? t(
-                `আপনার ইমেইলে (${pending.contact}) ৬-ডিজিটের যাচাইকরণ কোড পাঠানো হয়েছে।`,
-                `A 6-digit verification code has been sent to ${pending.contact}.`,
-              )
-            : t(
-                `আপনার মোবাইল নম্বরে (${pending.contact}) ৬-ডিজিটের ওটিপি কোড পাঠানো হয়েছে।`,
-                `A 6-digit SMS verification code has been sent to ${pending.contact}.`,
-              ),
+          t(
+            `আপনার ইমেইলে (${pending.contact}) ৬-ডিজিটের যাচাইকরণ কোড পাঠানো হয়েছে।`,
+            `A 6-digit verification code has been sent to ${pending.contact}.`,
+          ),
         );
       } catch (err: unknown) {
         const raw = err instanceof Error ? err.message : "";
@@ -218,7 +198,7 @@ export function AuthVerificationPanel({
 
     // Login Mode for existing verified users
     try {
-      await signInWithContact(activeContact, channel, password, locale);
+      await signInWithContact(activeContact, AUTH_CHANNEL, password, locale);
       router.push(redirectPath);
     } catch (err: unknown) {
       const raw = err instanceof Error ? err.message : "";
@@ -270,13 +250,6 @@ export function AuthVerificationPanel({
       const raw = err instanceof Error ? err.message : "";
       setFormError(mapAuthError(raw));
     }
-  };
-
-  const handleGoogleSignIn = async () => {
-    setFormError(null);
-    setStatusMessage(null);
-    await signInWithGoogle(locale);
-    router.push(redirectPath);
   };
 
   const handleGuestSignIn = async () => {
@@ -450,7 +423,7 @@ export function AuthVerificationPanel({
     );
   }
 
-  // Step 1: Login & Registration Form with Gmail / BD Phone (+880) Toggle
+  // Step 1: Login & Registration Form (email only)
   return (
     <Card className="border-feature-home-border bg-card shadow-md" data-testid="auth-gate-card">
       <CardHeader className="space-y-4 border-b border-border bg-muted/30">
@@ -504,12 +477,12 @@ export function AuthVerificationPanel({
           <CardDescription className="text-xs">
             {mode === "login"
               ? t(
-                  "আপনার জিমেইল অথবা বাংলাদেশি ফোন নম্বর (+880) ও পাসওয়ার্ড দিয়ে মূল অ্যাপে প্রবেশ করুন",
-                  "Sign in with your verified Gmail or BD Phone (+880) and password to unlock all features",
+                  "আপনার ইমেইল ও পাসওয়ার্ড দিয়ে মূল অ্যাপে প্রবেশ করুন",
+                  "Sign in with your email and password to unlock all features",
                 )
               : t(
-                  "জিমেইল অথবা মোবাইল নম্বর (+880) দিয়ে রেজিস্ট্রেশন করুন — ৬-ডিজিট ওটিপি যাচাইয়ের পর মূল অ্যাপ খুলে যাবে",
-                  "Register with Gmail or Bangladesh Phone (+880) and verify with a 6-digit OTP code",
+                  "ইমেইল দিয়ে রেজিস্ট্রেশন করুন — ৬-ডিজিট ওটিপি যাচাইয়ের পর মূল অ্যাপ খুলে যাবে",
+                  "Register with your email and verify with a 6-digit OTP code",
                 )}
           </CardDescription>
         </div>
@@ -525,47 +498,6 @@ export function AuthVerificationPanel({
             <span>{formError}</span>
           </div>
         )}
-
-        {/* Contact Channel Toggle: Gmail (Email) vs Bangladesh Phone (+880) */}
-        <div className="space-y-1.5">
-          <span className="block text-xs font-semibold text-muted-foreground">
-            {t("লগইন / যাচাইকরণের মাধ্যম বেছে নিন:", "Choose Verification Method:")}
-          </span>
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              data-testid="channel-email-btn"
-              onClick={() => {
-                setChannel("email");
-                setFormError(null);
-              }}
-              className={`flex items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-bold transition-all ${
-                channel === "email"
-                  ? "border-feature-home bg-feature-home-tint text-feature-home dark:text-teal-300"
-                  : "border-border bg-background text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              <Mail className="h-3.5 w-3.5" />
-              <span>{t("জিমেইল / ইমেইল", "Gmail / Email")}</span>
-            </button>
-            <button
-              type="button"
-              data-testid="channel-phone-btn"
-              onClick={() => {
-                setChannel("phone");
-                setFormError(null);
-              }}
-              className={`flex items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-bold transition-all ${
-                channel === "phone"
-                  ? "border-feature-home bg-feature-home-tint text-feature-home dark:text-teal-300"
-                  : "border-border bg-background text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              <Phone className="h-3.5 w-3.5" />
-              <span>{t("মোবাইল নম্বর (+880)", "Phone (+880)")}</span>
-            </button>
-          </div>
-        </div>
 
         <form onSubmit={handleRegistrationOrLoginSubmit} className="space-y-3.5" data-testid="auth-form">
           {mode === "register" && (
@@ -591,57 +523,26 @@ export function AuthVerificationPanel({
             </div>
           )}
 
-          {channel === "email" ? (
-            <div className="space-y-1">
-              <label
-                htmlFor="auth-email"
-                className="flex items-center gap-1.5 text-xs font-semibold text-foreground"
-              >
-                <Mail className="h-3.5 w-3.5 text-feature-home" />
-                <span>{t("জিমেইল / ইমেইল ঠিকানা", "Gmail / Email Address")}</span>
-              </label>
-              <input
-                id="auth-email"
-                data-testid="input-email"
-                type="email"
-                required
-                placeholder="tourist@gmail.com"
-                value={emailInput}
-                onChange={(e) => setEmailInput(e.target.value)}
-                className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none"
-              />
-            </div>
-          ) : (
-            <div className="space-y-1">
-              <label
-                htmlFor="auth-phone"
-                className="flex items-center gap-1.5 text-xs font-semibold text-foreground"
-              >
-                <Phone className="h-3.5 w-3.5 text-feature-home" />
-                <span>{t("বাংলাদেশি মোবাইল নম্বর (+880)", "BD Mobile Number (+880)")}</span>
-              </label>
-              <div className="flex items-center gap-1.5">
-                <span className="inline-flex h-9 items-center rounded-lg border border-border bg-muted px-2.5 font-mono text-xs font-bold text-foreground">
-                  +880
-                </span>
-                <input
-                  id="auth-phone"
-                  data-testid="input-phone"
-                  type="tel"
-                  required
-                  placeholder={t("01712345678", "01712345678")}
-                  value={phoneInput}
-                  onChange={(e) => setPhoneInput(e.target.value)}
-                  onBlur={() => {
-                    if (phoneInput.trim()) {
-                      setPhoneInput(normalizeBdPhone(phoneInput));
-                    }
-                  }}
-                  className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none"
-                />
-              </div>
-            </div>
-          )}
+          <div className="space-y-1">
+            <label
+              htmlFor="auth-email"
+              className="flex items-center gap-1.5 text-xs font-semibold text-foreground"
+            >
+              <Mail className="h-3.5 w-3.5 text-feature-home" />
+              <span>{t("জিমেইল / ইমেইল ঠিকানা", "Gmail / Email Address")}</span>
+            </label>
+            <input
+              id="auth-email"
+              data-testid="input-email"
+              type="email"
+              required
+              autoComplete="email"
+              placeholder="tourist@gmail.com"
+              value={emailInput}
+              onChange={(e) => setEmailInput(e.target.value)}
+              className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground focus:border-primary focus:outline-none"
+            />
+          </div>
 
           <div className="space-y-1">
             <label
@@ -718,12 +619,7 @@ export function AuthVerificationPanel({
             {mode === "login" ? (
               <>
                 <LogIn className="h-4 w-4" />
-                <span>
-                  {t(
-                    "লগইন করুন ও ড্যাশবোর্ডে যান",
-                    "Sign In & Open Main Dashboard",
-                  )}
-                </span>
+                <span>{t("সাইন ইন", "Sign In")}</span>
               </>
             ) : (
               <>
@@ -739,58 +635,18 @@ export function AuthVerificationPanel({
           </Button>
         </form>
 
-        <div className="relative flex items-center justify-center py-0.5">
-          <div className="w-full border-t border-border" />
-          <span className="bg-card px-2.5 text-[11px] font-medium text-muted-foreground whitespace-nowrap">
-            {t("অথবা দ্রুত প্রবেশ", "OR QUICK ACCESS")}
-          </span>
-          <div className="w-full border-t border-border" />
-        </div>
-
-        <div className="grid gap-2.5 sm:grid-cols-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={loading}
-            onClick={handleGoogleSignIn}
-            data-testid="google-signin-btn"
-            className="h-9 gap-2 border-border font-semibold"
-          >
-            <svg className="h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">
-              <path
-                fill="#4285F4"
-                d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
-              />
-              <path
-                fill="#34A853"
-                d="M12 24c3.3 0 6.08-1.09 8.1-2.96l-3.88-3.05c-1.08.72-2.45 1.16-4.22 1.16-3.25 0-6-2.19-6.98-5.14H1.01v3.14C3.02 21.14 7.21 24 12 24Z"
-              />
-              <path
-                fill="#FBBC05"
-                d="M5.02 14.01c-.25-.72-.39-1.5-.39-2.31s.14-1.59.39-2.31V6.25H1.01A11.98 11.98 0 0 0 0 11.7c0 1.93.46 3.75 1.01 5.45l4.01-3.14Z"
-              />
-              <path
-                fill="#EA4335"
-                d="M12 4.75c1.8 0 3.41.62 4.68 1.84l3.51-3.51C18.07 1.19 15.3 0 12 0 7.21 0 3.02 2.86 1.01 6.85l4.01 3.14c.98-2.95 3.73-5.24 6.98-5.24Z"
-              />
-            </svg>
-            <span>{messages.auth.googleSignIn}</span>
-          </Button>
-
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            disabled={loading}
-            onClick={handleGuestSignIn}
-            data-testid="auth-guest-btn"
-            className="h-9 gap-1.5 border border-feature-home-border bg-feature-home-tint text-feature-home font-semibold hover:bg-feature-home hover:text-white dark:text-teal-300"
-          >
-            <UserCheck className="h-4 w-4" />
-            <span>{messages.auth.signInGuest}</span>
-          </Button>
-        </div>
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          disabled={loading}
+          onClick={handleGuestSignIn}
+          data-testid="auth-guest-btn"
+          className="h-9 w-full gap-1.5 border border-feature-home-border bg-feature-home-tint text-feature-home font-semibold hover:bg-feature-home hover:text-white dark:text-teal-300"
+        >
+          <UserCheck className="h-4 w-4" />
+          <span>{messages.auth.signInGuest}</span>
+        </Button>
       </CardContent>
 
       <CardFooter className="text-[11px] text-muted-foreground">

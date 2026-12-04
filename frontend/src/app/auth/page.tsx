@@ -110,8 +110,8 @@ export default function AuthPage() {
                     "Manage your verified tourist profile, language preferences, and active session.",
                   )
                 : t(
-                    "জিমেইল অথবা বাংলাদেশি মোবাইল নম্বর (+880) দিয়ে রেজিস্ট্রেশন ও ৬-ডিজিট ওটিপি যাচাই সম্পন্ন করে মূল অ্যাপ্লিকেশনে প্রবেশ করুন।",
-                    "Register with Gmail or Bangladesh Phone (+880) and verify the 6-digit OTP code to access the Main Dashboard.",
+                    "ইমেইল দিয়ে রেজিস্ট্রেশন ও ৬-ডিজিট ওটিপি যাচাই সম্পন্ন করে মূল অ্যাপ্লিকেশনে প্রবেশ করুন।",
+                    "Register with your email and verify the 6-digit OTP code to access the Main Dashboard.",
                   )}
             </p>
           </div>
