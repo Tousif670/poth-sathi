@@ -40,6 +40,17 @@ type AuthMode = "login" | "register";
 // Email (Gmail) is the sole sign-in / registration method on this form.
 const AUTH_CHANNEL: ContactChannel = "email";
 
+function sanitizeOtpInput(raw: string): string {
+  return raw.replace(/[^0-9\u09E6-\u09EF]/g, "").slice(0, 6);
+}
+
+function formatCountdown(totalSeconds: number, locale: Locale): string {
+  const mins = Math.floor(totalSeconds / 60);
+  const secs = totalSeconds % 60;
+  const formatted = `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+  return locale === "bn" ? toBengaliDigits(formatted) : formatted;
+}
+
 export function AuthVerificationPanel({
   redirectPath = "/dashboard",
   variant = "default",
@@ -75,23 +86,30 @@ export function AuthVerificationPanel({
   const [preferredLang, setPreferredLang] = useState<Locale>(locale);
   const [otpInput, setOtpInput] = useState("");
   const [cooldown, setCooldown] = useState<number>(0);
+  const [otpSecondsLeft, setOtpSecondsLeft] = useState<number>(0);
   const [formError, setFormError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
-  // Sync 30s resend countdown timer whenever pendingVerification is active
+  // Sync resend cooldown & OTP expiry countdown timers whenever pendingVerification is active
   useEffect(() => {
     if (!pendingVerification) {
       return;
     }
-    const updateTimer = () => {
-      const remaining = Math.max(
+    const updateTimers = () => {
+      const now = Date.now();
+      const remainingResend = Math.max(
         0,
-        Math.ceil((pendingVerification.resendAvailableAt - Date.now()) / 1000),
+        Math.ceil((pendingVerification.resendAvailableAt - now) / 1000),
       );
-      setCooldown(remaining);
+      const remainingExpiry = Math.max(
+        0,
+        Math.ceil((pendingVerification.expiresAt - now) / 1000),
+      );
+      setCooldown(remainingResend);
+      setOtpSecondsLeft(remainingExpiry);
     };
-    updateTimer();
-    const interval = window.setInterval(updateTimer, 1000);
+    updateTimers();
+    const interval = window.setInterval(updateTimers, 1000);
     return () => window.clearInterval(interval);
   }, [pendingVerification]);
 
@@ -100,6 +118,12 @@ export function AuthVerificationPanel({
       return t(
         "এই ইমেইল দিয়ে ইতিমধ্যে একটি অ্যাকাউন্ট খোলা হয়েছে। লগইন ট্যাবে চেষ্টা করুন।",
         "An account with this email already exists. Please sign in instead.",
+      );
+    }
+    if (raw.includes("NO_PENDING_VERIFICATION")) {
+      return t(
+        "সক্রিয় কোনো যাচাইকরণ সেশন পাওয়া যায়নি। অনুগ্রহ করে আবার রেজিস্ট্রেশন ফর্ম সাবমিট করুন।",
+        "No active verification session found. Please submit the registration form again.",
       );
     }
     if (raw.includes("INVALID_OTP_CODE")) {
@@ -192,10 +216,11 @@ export function AuthVerificationPanel({
         });
         setOtpInput("");
         setCooldown(OTP_RESEND_COOLDOWN_SECONDS);
+        setOtpSecondsLeft(Math.max(0, Math.ceil((pending.expiresAt - Date.now()) / 1000)));
         setStatusMessage(
           t(
-            `আপনার ইমেইলে (${pending.contact}) ৬-ডিজিটের যাচাইকরণ কোড পাঠানো হয়েছে।`,
-            `A 6-digit verification code has been sent to ${pending.contact}.`,
+            `আপনার ${pending.contact} অ্যাকাউন্টের জন্য ৬-ডিজিটের যাচাইকরণ কোড তৈরি হয়েছে। নিচের নোটিফিকেশন থেকে কোডটি দেখুন বা অটো-ফিল করুন।`,
+            `Your 6-digit verification code for ${pending.contact} is ready. Check the notification banner below or click Auto-Fill Code.`,
           ),
         );
       } catch (err: unknown) {
@@ -220,7 +245,8 @@ export function AuthVerificationPanel({
     setFormError(null);
     setStatusMessage(null);
 
-    if (otpInput.trim().length < 6) {
+    const cleanedOtp = sanitizeOtpInput(otpInput);
+    if (cleanedOtp.length < 6) {
       setFormError(
         t(
           "অনুগ্রহ করে সম্পূর্ণ ৬-ডিজিটের ওটিপি কোডটি লিখুন।",
@@ -231,15 +257,27 @@ export function AuthVerificationPanel({
     }
 
     try {
-      await verifyRegistrationOtp(otpInput, preferredLang);
+      await verifyRegistrationOtp(cleanedOtp, preferredLang);
       if (preferredLang !== locale) {
         setLocale(preferredLang);
       }
-      router.push(redirectPath);
+      router.replace(redirectPath);
     } catch (err: unknown) {
       const raw = err instanceof Error ? err.message : "";
       setFormError(mapAuthError(raw));
     }
+  };
+
+  const handleAutoFillOtp = () => {
+    if (!pendingVerification) return;
+    setOtpInput(pendingVerification.otpCode);
+    setFormError(null);
+    setStatusMessage(
+      t(
+        "৬-ডিজিটের কোডটি স্বয়ংক্রিয়ভাবে পূরণ করা হয়েছে। এখন নিচের যাচাই বাটনে ক্লিক করুন।",
+        "6-digit code auto-filled! Click Verify Code below to enter the dashboard.",
+      ),
+    );
   };
 
   const handleResendOtp = () => {
@@ -249,10 +287,11 @@ export function AuthVerificationPanel({
       const updated = resendOtp();
       setOtpInput("");
       setCooldown(OTP_RESEND_COOLDOWN_SECONDS);
+      setOtpSecondsLeft(Math.max(0, Math.ceil((updated.expiresAt - Date.now()) / 1000)));
       setStatusMessage(
         t(
-          `নতুন ৬-ডিজিটের কোড (${updated.contact})-এ পুনরায় পাঠানো হয়েছে।`,
-          `A new 6-digit verification code has been sent to ${updated.contact}.`,
+          `নতুন ৬-ডিজিটের কোড (${updated.contact})-এ পাঠানো হয়েছে ও উপরে প্রদর্শিত হলো।`,
+          `A new 6-digit verification code for ${updated.contact} is ready above.`,
         ),
       );
     } catch (err: unknown) {
@@ -310,41 +349,64 @@ export function AuthVerificationPanel({
         </CardHeader>
 
         <CardContent className="space-y-4 pt-5">
-          {/* Simulated Live OTP Toast / Banner for GitHub Pages & Demo Testing */}
+          {/* Prominent In-App OTP Notification Banner / Toast (always available on GitHub Pages & static hosts) */}
           <div
             role="status"
+            aria-live="polite"
             data-testid="demo-otp-toast"
-            className="rounded-xl border border-feature-home-border bg-feature-home-tint p-3.5 text-xs shadow-2xs"
+            className="rounded-xl border-2 border-feature-home/40 bg-feature-home-tint p-4 text-xs shadow-sm"
           >
-            <div className="flex items-start justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 font-bold text-feature-home dark:text-teal-300">
-                <BellRing className="h-4 w-4 shrink-0" />
+                <BellRing className="h-4 w-4 shrink-0 animate-pulse" />
                 <span>
-                  {pendingVerification.channel === "email"
-                    ? t("ইনবক্স ওটিপি নোটিফিকেশন (ডেমো/স্ট্যাটিক মোড)", "Simulated Gmail OTP Notification")
-                    : t("এসএমএস ওটিপি নোটিফিকেশন (ডেমো/স্ট্যাটিক মোড)", "Simulated SMS (+880) OTP Notification")}
+                  {pendingVerification.deliveryMethod === "emailjs"
+                    ? t(
+                        "যাচাইকরণ কোড ইমেইলে পাঠানো হয়েছে ও ইন-অ্যাপে দেখানো হলো",
+                        "Verification Code Sent (Email + Instant In-App)",
+                      )
+                    : t(
+                        "তাৎক্ষণিক ইন-অ্যাপ যাচাইকরণ কোড (OTP)",
+                        "Instant In-App Verification Code (OTP)",
+                      )}
                 </span>
               </div>
               <Button
                 type="button"
-                variant="outline"
+                variant="default"
                 size="xs"
                 data-testid="autofill-otp-btn"
-                onClick={() => setOtpInput(pendingVerification.otpCode)}
-                className="border-feature-home-border text-feature-home hover:bg-feature-home hover:text-white"
+                onClick={handleAutoFillOtp}
+                className="bg-feature-home text-white hover:bg-feature-home-hover font-semibold shadow-xs"
               >
-                {t("কোড কপি/বসান", "Auto-fill Code")}
+                {t("কোড অটো-ফিল করুন", "Auto-Fill Code")}
               </Button>
             </div>
-            <p className="mt-1.5 text-muted-foreground">
-              {t("আপনার ৬-ডিজিটের যাচাইকরণ কোড:", "Your 6-digit verification code is:")}{" "}
+
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-feature-home-border bg-card px-3 py-2">
+              <div className="space-y-0.5">
+                <p className="text-[11px] font-medium text-muted-foreground">
+                  {t("আপনার ৬-ডিজিটের যাচাইকরণ কোড:", "Your 6-digit verification code:")}
+                </p>
+                <p className="text-[11px] text-muted-foreground">
+                  {otpSecondsLeft > 0
+                    ? t(
+                        `মেয়াদ বাকি: ${formatCountdown(otpSecondsLeft, locale)}`,
+                        `Expires in ${formatCountdown(otpSecondsLeft, locale)}`,
+                      )
+                    : t(
+                        "কোডের মেয়াদ শেষ — অনুগ্রহ করে নতুন কোড পাঠান।",
+                        "Code expired — please click Resend Verification Code.",
+                      )}
+                </p>
+              </div>
               <strong
                 data-testid="demo-otp-code"
-                className="rounded bg-card px-2 py-0.5 font-mono text-sm font-extrabold tracking-widest text-feature-home border border-feature-home-border"
+                className="rounded-md border border-feature-home-border bg-feature-home-tint px-3 py-1 font-mono text-lg font-extrabold tracking-[0.25em] text-feature-home dark:text-teal-300 select-all"
               >
                 {pendingVerification.otpCode}
               </strong>
-            </p>
+            </div>
           </div>
 
           {statusMessage && (
@@ -377,11 +439,12 @@ export function AuthVerificationPanel({
                 data-testid="input-otp-code"
                 type="text"
                 inputMode="numeric"
+                autoComplete="one-time-code"
                 maxLength={6}
                 required
                 placeholder={t("যেমন: ১২৩৪৫৬ বা 123456", "e.g., 123456")}
                 value={otpInput}
-                onChange={(e) => setOtpInput(e.target.value)}
+                onChange={(e) => setOtpInput(sanitizeOtpInput(e.target.value))}
                 className="w-full rounded-xl border border-input bg-background px-4 py-3 text-center font-mono text-xl font-bold tracking-[0.35em] text-foreground focus:border-primary focus:outline-none"
               />
             </div>

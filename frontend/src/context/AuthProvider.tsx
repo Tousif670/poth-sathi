@@ -15,6 +15,7 @@ import {
   signInWithContactViaAuth,
   signInWithGoogleViaAuth,
   startRegistrationVerification,
+  tryDeliverVerificationEmail,
   verifyOtpAndCompleteRegistration,
 } from "@/lib/firebase";
 import type { Locale } from "@/lib/utils";
@@ -98,9 +99,36 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       preferredLanguage: Locale = "bn",
       displayName?: string | null,
     ): Promise<UserProfile> => {
+      const effectiveName = displayName ?? activeSession.displayName;
+      const localFallback: UserProfile = {
+        uid: activeSession.uid,
+        role: "tourist",
+        display_name: effectiveName ?? null,
+        auth_provider: activeSession.authProvider,
+        preferred_language: preferredLanguage,
+        created_at: new Date().toISOString(),
+        last_login: new Date().toISOString(),
+      };
+
+      // On static deployments (e.g., GitHub Pages) without a configured backend URL,
+      // avoid calling localhost:8000 and return the local verified profile immediately.
+      if (
+        typeof window !== "undefined" &&
+        !process.env.NEXT_PUBLIC_API_URL?.trim() &&
+        window.location.hostname !== "localhost" &&
+        window.location.hostname !== "127.0.0.1"
+      ) {
+        return localFallback;
+      }
+
+      const controller =
+        typeof AbortController !== "undefined" ? new AbortController() : undefined;
+      const timer = controller
+        ? setTimeout(() => controller.abort(), 3500)
+        : undefined;
+
       try {
         const body: Record<string, string> = { preferred_language: preferredLanguage };
-        const effectiveName = displayName ?? activeSession.displayName;
         if (effectiveName && effectiveName.trim()) {
           body.display_name = effectiveName.trim().slice(0, 50);
         }
@@ -108,18 +136,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           method: "POST",
           token: activeSession.idToken,
           body,
+          signal: controller?.signal,
         });
       } catch {
         // Fallback profile when backend/emulator is offline (Tier 0 degradation)
-        return {
-          uid: activeSession.uid,
-          role: "tourist",
-          display_name: displayName ?? activeSession.displayName ?? null,
-          auth_provider: activeSession.authProvider,
-          preferred_language: preferredLanguage,
-          created_at: new Date().toISOString(),
-          last_login: new Date().toISOString(),
-        };
+        return localFallback;
+      } finally {
+        if (timer !== undefined) {
+          clearTimeout(timer);
+        }
       }
     },
     [],
@@ -183,6 +208,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [fetchSyncedProfile],
   );
 
+  const triggerBackgroundEmailDelivery = useCallback(
+    (record: PendingVerificationRecord) => {
+      void tryDeliverVerificationEmail(record).then((method) => {
+        if (method !== "emailjs") return;
+        setPendingVerificationState((prev) => {
+          if (!prev || prev.otpCode !== record.otpCode) return prev;
+          const enriched: PendingVerificationRecord = {
+            ...prev,
+            deliveryMethod: "emailjs",
+          };
+          setPendingVerification(enriched);
+          return enriched;
+        });
+      });
+    },
+    [],
+  );
+
   const initiateRegistration = useCallback(
     (params: {
       contact: string;
@@ -193,17 +236,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setError(null);
       const record = startRegistrationVerification(params);
       setPendingVerificationState(record);
+      triggerBackgroundEmailDelivery(record);
       return record;
     },
-    [],
+    [triggerBackgroundEmailDelivery],
   );
 
   const resendOtp = useCallback((): PendingVerificationRecord => {
     setError(null);
     const updated = resendRegistrationOtp();
     setPendingVerificationState(updated);
+    triggerBackgroundEmailDelivery(updated);
     return updated;
-  }, []);
+  }, [triggerBackgroundEmailDelivery]);
 
   const cancelPendingVerification = useCallback(() => {
     setPendingVerification(null);
@@ -216,15 +261,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setLoading(true);
       setError(null);
       try {
-        const verifiedSession = await verifyOtpAndCompleteRegistration(otpCode);
+        const verifiedSession = await verifyOtpAndCompleteRegistration(
+          otpCode,
+          pendingVerification,
+        );
         setPendingVerificationState(null);
         setSession(verifiedSession);
-        const profile = await fetchSyncedProfile(
+        setUser(createImmediateLocalProfile(verifiedSession, preferredLanguage));
+
+        // Sync profile in background so redirect to /dashboard is instantaneous
+        void fetchSyncedProfile(
           verifiedSession,
           preferredLanguage,
           verifiedSession.displayName,
-        );
-        setUser(profile);
+        ).then((profile) => {
+          setUser(profile);
+        });
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : "VERIFICATION_FAILED";
         setError(msg);
@@ -233,7 +285,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setLoading(false);
       }
     },
-    [fetchSyncedProfile],
+    [fetchSyncedProfile, pendingVerification],
   );
 
   const signInWithContact = useCallback(

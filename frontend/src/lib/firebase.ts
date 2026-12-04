@@ -25,6 +25,8 @@ export interface AuthTokenSession {
   isVerified: boolean;
 }
 
+export type OtpDeliveryMethod = "emailjs" | "in_app";
+
 export interface PendingVerificationRecord {
   contact: string;
   channel: ContactChannel;
@@ -33,6 +35,7 @@ export interface PendingVerificationRecord {
   otpCode: string;
   expiresAt: number;
   resendAvailableAt: number;
+  deliveryMethod?: OtpDeliveryMethod;
 }
 
 interface StoredLocalAccount {
@@ -48,9 +51,36 @@ interface StoredLocalAccount {
 const STORAGE_KEY = "pothsathi_auth_session";
 const LOCAL_ACCOUNTS_KEY = "pothsathi_verified_accounts";
 const PENDING_OTP_KEY = "pothsathi_pending_otp";
+const AUTH_REQUEST_TIMEOUT_MS = 4000;
+
+let inMemoryPendingVerification: PendingVerificationRecord | null = null;
 
 export const OTP_RESEND_COOLDOWN_SECONDS = 30;
 export const OTP_EXPIRY_MS = 10 * 60 * 1000; // 10 minutes
+
+export function isStaticRemoteHost(): boolean {
+  if (typeof window === "undefined") return false;
+  if (process.env.NEXT_PUBLIC_FIREBASE_API_KEY?.trim()) return false;
+  const host = window.location?.hostname ?? "";
+  return Boolean(host) && host !== "localhost" && host !== "127.0.0.1";
+}
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs: number = AUTH_REQUEST_TIMEOUT_MS,
+): Promise<Response> {
+  if (typeof AbortController === "undefined") {
+    return fetch(url, init);
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 function getIdentityToolkitUrl(action: string): string {
   const emulatorHost =
@@ -161,21 +191,25 @@ export function findLocalAccount(
 }
 
 export function getPendingVerification(): PendingVerificationRecord | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const raw = window.sessionStorage.getItem(PENDING_OTP_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as PendingVerificationRecord;
-    if (parsed && typeof parsed.contact === "string" && typeof parsed.otpCode === "string") {
-      return parsed;
+  if (typeof window !== "undefined") {
+    try {
+      const raw = window.sessionStorage.getItem(PENDING_OTP_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as PendingVerificationRecord;
+        if (parsed && typeof parsed.contact === "string" && typeof parsed.otpCode === "string") {
+          inMemoryPendingVerification = parsed;
+          return parsed;
+        }
+      }
+    } catch {
+      // Fall back to in-memory record if sessionStorage is unavailable
     }
-    return null;
-  } catch {
-    return null;
   }
+  return inMemoryPendingVerification;
 }
 
 export function setPendingVerification(record: PendingVerificationRecord | null): void {
+  inMemoryPendingVerification = record;
   if (typeof window === "undefined") return;
   try {
     if (!record) {
@@ -184,7 +218,68 @@ export function setPendingVerification(record: PendingVerificationRecord | null)
       window.sessionStorage.setItem(PENDING_OTP_KEY, JSON.stringify(record));
     }
   } catch {
-    // Ignore storage quota errors
+    // Ignore storage quota / private-browsing errors; in-memory fallback remains active
+  }
+}
+
+/**
+ * Best-effort EmailJS OTP delivery when NEXT_PUBLIC_EMAILJS_* env vars are configured.
+ * Never throws; gracefully returns "in_app" so users can always verify via the in-app banner.
+ */
+export async function tryDeliverVerificationEmail(
+  record: PendingVerificationRecord,
+): Promise<OtpDeliveryMethod> {
+  if (record.channel !== "email") return "in_app";
+  const serviceId = process.env.NEXT_PUBLIC_EMAILJS_SERVICE_ID?.trim();
+  const templateId = process.env.NEXT_PUBLIC_EMAILJS_TEMPLATE_ID?.trim();
+  const publicKey = process.env.NEXT_PUBLIC_EMAILJS_PUBLIC_KEY?.trim();
+
+  if (!serviceId || !templateId || !publicKey) {
+    return "in_app";
+  }
+
+  try {
+    const response = await fetchWithTimeout("https://api.emailjs.com/api/v1.0/email/send", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        service_id: serviceId,
+        template_id: templateId,
+        user_id: publicKey,
+        template_params: {
+          to_email: record.contact,
+          to_name: record.displayName,
+          otp_code: record.otpCode,
+        },
+      }),
+    });
+    return response.ok ? "emailjs" : "in_app";
+  } catch {
+    return "in_app";
+  }
+}
+
+/**
+ * Best-effort Firebase IdentityToolkit verification email trigger when Firebase API key is active.
+ * Never throws so static/emulator deployments remain uninterrupted.
+ */
+export async function trySendFirebaseVerificationEmail(idToken: string): Promise<boolean> {
+  if (!process.env.NEXT_PUBLIC_FIREBASE_API_KEY?.trim() || isStaticRemoteHost() || !idToken) {
+    return false;
+  }
+  try {
+    const endpoint = getIdentityToolkitUrl("accounts:sendOobCode");
+    const response = await fetchWithTimeout(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        requestType: "VERIFY_EMAIL",
+        idToken,
+      }),
+    });
+    return response.ok;
+  } catch {
+    return false;
   }
 }
 
@@ -217,6 +312,7 @@ export function startRegistrationVerification(params: {
     otpCode: generateSixDigitOtp(),
     expiresAt: now + OTP_EXPIRY_MS,
     resendAvailableAt: now + OTP_RESEND_COOLDOWN_SECONDS * 1000,
+    deliveryMethod: "in_app",
   };
 
   setPendingVerification(record);
@@ -237,6 +333,7 @@ export function resendRegistrationOtp(): PendingVerificationRecord {
     otpCode: generateSixDigitOtp(),
     expiresAt: now + OTP_EXPIRY_MS,
     resendAvailableAt: now + OTP_RESEND_COOLDOWN_SECONDS * 1000,
+    deliveryMethod: "in_app",
   };
   setPendingVerification(updated);
   return updated;
@@ -248,8 +345,9 @@ export function resendRegistrationOtp(): PendingVerificationRecord {
  */
 export async function verifyOtpAndCompleteRegistration(
   enteredOtp: string,
+  fallbackPending?: PendingVerificationRecord | null,
 ): Promise<AuthTokenSession> {
-  const pending = getPendingVerification();
+  const pending = getPendingVerification() ?? fallbackPending ?? null;
   if (!pending) {
     throw new Error("NO_PENDING_VERIFICATION");
   }
@@ -258,7 +356,7 @@ export async function verifyOtpAndCompleteRegistration(
     throw new Error("OTP_EXPIRED");
   }
 
-  const normalizedCode = fromBengaliDigits(enteredOtp).replace(/\s+/g, "");
+  const normalizedCode = fromBengaliDigits(enteredOtp).replace(/\D/g, "");
   if (normalizedCode !== pending.otpCode) {
     throw new Error("INVALID_OTP_CODE");
   }
@@ -266,26 +364,7 @@ export async function verifyOtpAndCompleteRegistration(
   const authEmail = toFirebaseAuthEmail(pending.contact, pending.channel);
   let session: AuthTokenSession;
 
-  try {
-    const firebaseSession = await registerWithEmailViaAuth(
-      authEmail,
-      pending.password,
-      pending.displayName,
-    );
-    session = {
-      ...firebaseSession,
-      email: pending.channel === "email" ? pending.contact : undefined,
-      phone: pending.channel === "phone" ? pending.contact : undefined,
-      contactChannel: pending.channel,
-      displayName: pending.displayName,
-      isVerified: true,
-    };
-  } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : "";
-    if (msg.includes("EMAIL_EXISTS")) {
-      throw new Error("ACCOUNT_ALREADY_EXISTS");
-    }
-    // Tier 0 / GitHub Pages static fallback when Firebase Auth Emulator is unreachable
+  if (isStaticRemoteHost()) {
     session = {
       uid: `${pending.channel}_${Date.now()}`,
       idToken: `verified-${pending.channel}-token-${Date.now()}`,
@@ -296,6 +375,41 @@ export async function verifyOtpAndCompleteRegistration(
       displayName: pending.displayName,
       isVerified: true,
     };
+  } else {
+    try {
+      const firebaseSession = await registerWithEmailViaAuth(
+        authEmail,
+        pending.password,
+        pending.displayName,
+      );
+      if (pending.channel === "email") {
+        void trySendFirebaseVerificationEmail(firebaseSession.idToken);
+      }
+      session = {
+        ...firebaseSession,
+        email: pending.channel === "email" ? pending.contact : undefined,
+        phone: pending.channel === "phone" ? pending.contact : undefined,
+        contactChannel: pending.channel,
+        displayName: pending.displayName,
+        isVerified: true,
+      };
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "";
+      if (msg.includes("EMAIL_EXISTS")) {
+        throw new Error("ACCOUNT_ALREADY_EXISTS");
+      }
+      // Tier 0 / GitHub Pages static fallback when Firebase Auth Emulator is unreachable
+      session = {
+        uid: `${pending.channel}_${Date.now()}`,
+        idToken: `verified-${pending.channel}-token-${Date.now()}`,
+        authProvider: "email",
+        email: pending.channel === "email" ? pending.contact : undefined,
+        phone: pending.channel === "phone" ? pending.contact : undefined,
+        contactChannel: pending.channel,
+        displayName: pending.displayName,
+        isVerified: true,
+      };
+    }
   }
 
   saveLocalAccount({
@@ -349,7 +463,7 @@ export function setStoredAuthSession(session: AuthTokenSession | null): void {
 export async function signInAnonymouslyViaAuth(): Promise<AuthTokenSession> {
   const endpoint = getIdentityToolkitUrl("accounts:signUp");
 
-  const response = await fetch(endpoint, {
+  const response = await fetchWithTimeout(endpoint, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ returnSecureToken: true }),
@@ -383,7 +497,7 @@ export async function registerWithEmailViaAuth(
   const cleanName = displayName?.trim() || undefined;
   const endpoint = getIdentityToolkitUrl("accounts:signUp");
 
-  const response = await fetch(endpoint, {
+  const response = await fetchWithTimeout(endpoint, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -437,7 +551,7 @@ export async function signInWithEmailViaAuth(
   const cleanEmail = email.trim();
   const endpoint = getIdentityToolkitUrl("accounts:signInWithPassword");
 
-  const response = await fetch(endpoint, {
+  const response = await fetchWithTimeout(endpoint, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -573,7 +687,7 @@ export async function signInWithGoogleViaAuth(
     name: hintName,
   });
 
-  const response = await fetch(endpoint, {
+  const response = await fetchWithTimeout(endpoint, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({

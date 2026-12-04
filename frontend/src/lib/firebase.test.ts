@@ -13,8 +13,10 @@ import {
   signInWithGoogleViaAuth,
   startRegistrationVerification,
   toFirebaseAuthEmail,
+  tryDeliverVerificationEmail,
   verifyOtpAndCompleteRegistration,
 } from "./firebase";
+import { toBengaliDigits } from "./utils";
 import { isPublicRoute } from "../components/layout/RouteGuard";
 
 function createMemoryStorage(): Storage {
@@ -213,5 +215,88 @@ describe("Firebase Auth, Phone (+880), 6-Digit OTP Verification & Route Protecti
     expect(session.uid).toBe("google-uid-789");
     expect(session.authProvider).toBe("google");
     expect(session.isVerified).toBe(true);
+  });
+
+  it("verifies OTP entered with Bengali digits and whitespace", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("Offline")));
+
+    const pending = startRegistrationVerification({
+      contact: "bengali.user@gmail.com",
+      channel: "email",
+      displayName: "Bengali Tourist",
+      password: "password123",
+    });
+
+    const bengaliOtp = ` ${toBengaliDigits(pending.otpCode.slice(0, 3))} ${toBengaliDigits(pending.otpCode.slice(3))} `;
+    const session = await verifyOtpAndCompleteRegistration(bengaliOtp);
+    expect(session.isVerified).toBe(true);
+    expect(session.email).toBe("bengali.user@gmail.com");
+    expect(session.displayName).toBe("Bengali Tourist");
+  });
+
+  it("falls back to in-memory pending OTP when sessionStorage is cleared", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("Offline")));
+
+    const pending = startRegistrationVerification({
+      contact: "memory.fallback@gmail.com",
+      channel: "email",
+      displayName: "Memory User",
+      password: "password123",
+    });
+
+    window.sessionStorage.clear();
+
+    const session = await verifyOtpAndCompleteRegistration(pending.otpCode);
+    expect(session.isVerified).toBe(true);
+    expect(session.email).toBe("memory.fallback@gmail.com");
+  });
+
+  it("rejects an expired OTP with OTP_EXPIRED", async () => {
+    const pending = startRegistrationVerification({
+      contact: "expired.user@gmail.com",
+      channel: "email",
+      displayName: "Expired User",
+      password: "password123",
+    });
+
+    setPendingVerification({
+      ...pending,
+      expiresAt: Date.now() - 1000,
+    });
+
+    await expect(verifyOtpAndCompleteRegistration(pending.otpCode)).rejects.toThrow(
+      "OTP_EXPIRED",
+    );
+  });
+
+  it("completes verification offline for GitHub Pages when fetch rejects", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("Network unreachable")));
+
+    const pending = startRegistrationVerification({
+      contact: "ghpages.user@gmail.com",
+      channel: "email",
+      displayName: "Static Tourist",
+      password: "password123",
+    });
+
+    const session = await verifyOtpAndCompleteRegistration(pending.otpCode);
+    expect(session.isVerified).toBe(true);
+    expect(session.email).toBe("ghpages.user@gmail.com");
+
+    const storedRaw = window.localStorage.getItem("pothsathi_auth_session");
+    expect(storedRaw).toBeTruthy();
+    expect(JSON.parse(storedRaw as string).isVerified).toBe(true);
+  });
+
+  it("returns in_app delivery method cleanly when EmailJS is not configured", async () => {
+    const pending = startRegistrationVerification({
+      contact: "inapp.user@gmail.com",
+      channel: "email",
+      displayName: "In-App User",
+      password: "password123",
+    });
+
+    const method = await tryDeliverVerificationEmail(pending);
+    expect(method).toBe("in_app");
   });
 });
