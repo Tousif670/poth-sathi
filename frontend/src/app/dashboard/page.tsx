@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   Activity,
@@ -10,7 +9,6 @@ import {
   ChevronUp,
   CloudSun,
   Hotel,
-  LogOut,
   MapPin,
   MessageSquare,
   PhoneCall,
@@ -126,9 +124,8 @@ interface OpenMeteoCurrentResponse {
 }
 
 export default function DashboardPage() {
-  const router = useRouter();
   const { locale, messages, t } = useLocale();
-  const { user, signOut } = useAuth();
+  const { user } = useAuth();
   const [health, setHealth] = useState<HealthState>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [beaches, setBeaches] = useState<StaticBeachStatus[]>([]);
@@ -254,11 +251,6 @@ export default function DashboardPage() {
     setAttempt((n) => n + 1);
   };
 
-  const handleLogout = () => {
-    signOut();
-    router.replace("/");
-  };
-
   const quickActions = [
     {
       href: "/chat",
@@ -362,19 +354,6 @@ export default function DashboardPage() {
               <span>{t(`SOS ${toBengaliDigits("999")}`, "SOS 999")}</span>
             </Button>
           </Link>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={handleLogout}
-            data-testid="dashboard-logout-btn"
-            aria-label={messages.auth.signOut}
-            title={messages.auth.signOut}
-            className="h-8 gap-1.5 px-2.5 text-muted-foreground hover:bg-feature-emergency-tint hover:text-feature-emergency dark:hover:text-red-300"
-          >
-            <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-            <span className="hidden sm:inline">{messages.auth.signOut}</span>
-          </Button>
         </div>
       </section>
 
