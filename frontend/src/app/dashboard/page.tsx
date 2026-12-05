@@ -9,7 +9,6 @@ import {
   ChevronDown,
   ChevronUp,
   CloudSun,
-  Compass,
   Droplets,
   Hotel,
   Info,
@@ -21,7 +20,6 @@ import {
   ShieldCheck,
   Sunset,
   TrainFront,
-  UserCheck,
   Waves,
   Wind,
 } from "lucide-react";
@@ -91,7 +89,7 @@ interface OpenMeteoCurrentResponse {
 export default function DashboardPage() {
   const router = useRouter();
   const { locale, messages, t } = useLocale();
-  const { user, session, signOut } = useAuth();
+  const { user, signOut } = useAuth();
   const [health, setHealth] = useState<HealthState>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [tier0Beaches, setTier0Beaches] = useState<StaticBeachStatus[]>([]);
@@ -317,101 +315,59 @@ export default function DashboardPage() {
     },
   ];
 
-  const verifiedContactBadge =
-    session?.email || session?.phone || user?.auth_provider || "verified";
-
   return (
-    <main className="mx-auto max-w-6xl space-y-8 px-4 py-8" data-feature="dashboard">
-      {/* 2nd Page Main App Welcome Header */}
-      <section className="relative overflow-hidden rounded-2xl border border-feature-home-border bg-feature-home-tint p-6 shadow-sm sm:p-8">
-        <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
-          <div className="max-w-2xl space-y-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-feature-home-border bg-card px-3.5 py-1 text-xs font-bold text-feature-home shadow-2xs dark:text-teal-300">
-                <ShieldCheck className="h-3.5 w-3.5" />
-                <span>{t("যাচাইকৃত পর্যটক ড্যাশবোর্ড", "Verified Tourist Dashboard")}</span>
-              </span>
-              <span className="inline-flex items-center gap-1 rounded-full border border-feature-nearby-border bg-feature-nearby-tint px-3 py-1 text-xs font-semibold text-feature-nearby dark:text-emerald-300">
-                <Compass className="h-3.5 w-3.5" />
-                <span>{verifiedContactBadge}</span>
-              </span>
-            </div>
+    <main className="mx-auto max-w-6xl space-y-6 px-4 py-6" data-feature="dashboard">
+      {/* Slim Professional Top Header Bar */}
+      <section
+        aria-label={t("ড্যাশবোর্ড শিরোনাম", "Dashboard header")}
+        className="flex flex-col gap-3 rounded-xl border border-border/70 bg-card px-5 py-4 shadow-2xs sm:flex-row sm:items-center sm:justify-between"
+      >
+        <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+          <h1 className="truncate text-lg font-bold tracking-tight text-foreground sm:text-xl">
+            {t(
+              `স্বাগতম, ${user?.display_name || messages.auth.guest}`,
+              `Welcome, ${user?.display_name || messages.auth.guest}`,
+            )}
+          </h1>
+          <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-feature-home-border bg-feature-home-tint px-2.5 py-0.5 text-xs font-semibold text-feature-home dark:text-teal-300">
+            <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{t("যাচাইকৃত", "Verified")}</span>
+          </span>
+        </div>
 
-            <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
-              {t(
-                `স্বাগতম, ${user?.display_name || messages.auth.guest}!`,
-                `Welcome, ${user?.display_name || messages.auth.guest}!`,
-              )}
-            </h1>
-
-            <p className="text-sm leading-relaxed text-muted-foreground">
-              {t(
-                "আপনার অ্যাকাউন্ট সফলভাবে যাচাইকৃত। নিচে কক্সবাজারের হোটেল গাইড, ট্রান্সপোর্ট ভাড়া ক্যালকুলেটর, কাছাকাছি জরুরি ম্যাপ, সৈকত নিরাপত্তা পতাকা ও এআই চ্যাট ব্যবহার করুন।",
-                "Your session is active and verified. Access all Cox's Bazar travel modules below — Hotels, Nearby Map, Fare Calculator, Beach Safety, Emergency 999, and AI Chat.",
-              )}
-            </p>
-
-            <div className="flex flex-wrap gap-3 pt-1">
-              <Link href="/chat">
-                <Button
-                  size="lg"
-                  className="gap-2 bg-feature-home text-white shadow-xs hover:bg-feature-home-hover px-5 py-2.5 h-10"
-                >
-                  <MessageSquare className="h-4 w-4" />
-                  <span>{t("এআই চ্যাট শুরু করুন", "Start AI Chat")}</span>
-                </Button>
-              </Link>
-              <Link href="/emergency">
-                <Button
-                  size="lg"
-                  variant="destructive"
-                  className="gap-2 bg-feature-emergency text-white shadow-xs hover:bg-feature-emergency-hover px-5 py-2.5 h-10"
-                >
-                  <PhoneCall className="h-4 w-4" />
-                  <span>
-                    {t(
-                      `জরুরি কল (${toBengaliDigits("999")})`,
-                      "Emergency SOS (999)",
-                    )}
-                  </span>
-                </Button>
-              </Link>
-            </div>
-          </div>
-
-          {/* Account Quick Actions Box */}
-          <div className="flex flex-col gap-2.5 rounded-xl border border-feature-home-border bg-card/90 p-4 shadow-2xs sm:min-w-[240px]">
-            <div className="space-y-0.5">
-              <p className="text-[11px] font-semibold uppercase text-muted-foreground">
-                {messages.auth.signedInAs}
-              </p>
-              <p className="text-sm font-bold text-foreground truncate">
-                {user?.display_name || messages.auth.guest}
-              </p>
-              <p className="text-xs text-feature-home dark:text-teal-300 truncate">
-                {session?.email || session?.phone || t("অতিথি সেশন", "Guest Session")}
-              </p>
-            </div>
-            <div className="flex gap-2 pt-1">
-              <Link href="/auth" className="flex-1">
-                <Button variant="outline" size="sm" className="w-full gap-1.5">
-                  <UserCheck className="h-3.5 w-3.5" />
-                  <span>{t("প্রোফাইল", "Profile")}</span>
-                </Button>
-              </Link>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={handleLogout}
-                data-testid="dashboard-logout-btn"
-                className="gap-1.5 border-feature-emergency-border text-feature-emergency hover:bg-feature-emergency hover:text-white"
-              >
-                <LogOut className="h-3.5 w-3.5" />
-                <span>{messages.auth.signOut}</span>
-              </Button>
-            </div>
-          </div>
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <Link href="/chat">
+            <Button
+              size="sm"
+              className="h-8 gap-1.5 bg-feature-home px-3 text-white shadow-xs hover:bg-feature-home-hover"
+            >
+              <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{t("AI চ্যাট", "AI Chat")}</span>
+            </Button>
+          </Link>
+          <Link href="/emergency">
+            <Button
+              size="sm"
+              variant="destructive"
+              className="h-8 gap-1.5 bg-feature-emergency px-3 text-white shadow-xs hover:bg-feature-emergency-hover"
+            >
+              <PhoneCall className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{t(`SOS ${toBengaliDigits("999")}`, "SOS 999")}</span>
+            </Button>
+          </Link>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={handleLogout}
+            data-testid="dashboard-logout-btn"
+            aria-label={messages.auth.signOut}
+            title={messages.auth.signOut}
+            className="h-8 gap-1.5 px-2.5 text-muted-foreground hover:bg-feature-emergency-tint hover:text-feature-emergency dark:hover:text-red-300"
+          >
+            <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+            <span className="hidden sm:inline">{messages.auth.signOut}</span>
+          </Button>
         </div>
       </section>
 
