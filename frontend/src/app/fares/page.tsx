@@ -4,9 +4,14 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { TrainFront } from "lucide-react";
 import { FareCalculator } from "@/components/fares/FareCalculator";
 import { FareTable } from "@/components/fares/FareTable";
+import { SelectedRouteFareCard } from "@/components/fares/SelectedRouteFareCard";
 import { useLocale } from "@/context/LocaleProvider";
 import { apiFetch } from "@/lib/api";
-import { extractUniqueLocations, matchRoutesForSelection } from "@/lib/fareUtils";
+import {
+  extractUniqueLocations,
+  matchRoutesForSelection,
+  sortRoutesByVehicle,
+} from "@/lib/fareUtils";
 import { type StaticTransportRoute, loadTier0Json } from "@/lib/staticData";
 import { pickLocalized } from "@/lib/utils";
 
@@ -33,14 +38,22 @@ interface BackendFareListResponse {
   count: number;
 }
 
+interface SearchedRoutePair {
+  origin: string;
+  destination: string;
+}
+
 export default function FaresPage() {
   const { locale, messages, t } = useLocale();
   const [routes, setRoutes] = useState<StaticTransportRoute[]>([]);
   const [isTier0Fallback, setIsTier0Fallback] = useState(false);
   const [isLoadingTier0, setIsLoadingTier0] = useState<boolean>(false);
   const [tier0Error, setTier0Error] = useState<boolean>(false);
-  const [originKey, setOriginKey] = useState<string>("");
-  const [destinationKey, setDestinationKey] = useState<string>("");
+
+  const [draftOrigin, setDraftOrigin] = useState<string>("");
+  const [draftDestination, setDraftDestination] = useState<string>("");
+  const [searchedRoute, setSearchedRoute] = useState<SearchedRoutePair | null>(null);
+  const [passengers, setPassengers] = useState<number>(1);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -85,41 +98,81 @@ export default function FaresPage() {
     return () => controller.abort();
   }, [locale]);
 
-  const { matched: matchedRoutes, matchType } = useMemo(
-    () => matchRoutesForSelection(routes, originKey, destinationKey),
-    [routes, originKey, destinationKey],
+  const searchResult = useMemo(() => {
+    if (!searchedRoute) {
+      return { matched: routes, matchType: "all" as const };
+    }
+    return matchRoutesForSelection(routes, searchedRoute.origin, searchedRoute.destination);
+  }, [routes, searchedRoute]);
+
+  const sortedMatchedRoutes = useMemo(
+    () => (searchedRoute ? sortRoutesByVehicle(searchResult.matched) : routes),
+    [routes, searchResult.matched, searchedRoute],
   );
 
-  const hasActiveFilter = Boolean(originKey || destinationKey);
-
-  const activeFilterLabel = useMemo(() => {
-    if (!hasActiveFilter) return null;
+  const activeSearchLabel = useMemo(() => {
+    if (!searchedRoute) return null;
     const locations = extractUniqueLocations(routes);
     const labelMap = new Map<string, string>();
     for (const loc of locations) {
       labelMap.set(loc.key.toLowerCase(), pickLocalized(loc.label, locale));
     }
     return {
-      from: originKey ? (labelMap.get(originKey.trim().toLowerCase()) ?? originKey) : "",
-      to: destinationKey
-        ? (labelMap.get(destinationKey.trim().toLowerCase()) ?? destinationKey)
-        : "",
+      from: labelMap.get(searchedRoute.origin.trim().toLowerCase()) ?? searchedRoute.origin,
+      to:
+        labelMap.get(searchedRoute.destination.trim().toLowerCase()) ??
+        searchedRoute.destination,
     };
-  }, [hasActiveFilter, routes, locale, originKey, destinationKey]);
+  }, [searchedRoute, routes, locale]);
+
+  const hasPendingChanges = useMemo(() => {
+    if (!searchedRoute) return false;
+    return (
+      draftOrigin.trim().toLowerCase() !== searchedRoute.origin.trim().toLowerCase() ||
+      draftDestination.trim().toLowerCase() !== searchedRoute.destination.trim().toLowerCase()
+    );
+  }, [draftOrigin, draftDestination, searchedRoute]);
+
+  const handleOriginChange = useCallback(
+    (nextOrigin: string) => {
+      setDraftOrigin(nextOrigin);
+      if (
+        nextOrigin &&
+        draftDestination &&
+        nextOrigin.trim().toLowerCase() === draftDestination.trim().toLowerCase()
+      ) {
+        setDraftDestination("");
+      }
+    },
+    [draftDestination],
+  );
+
+  const handleDestinationChange = useCallback((nextDest: string) => {
+    setDraftDestination(nextDest);
+  }, []);
 
   const handleSwap = useCallback(() => {
-    setOriginKey(destinationKey);
-    setDestinationKey(originKey);
-  }, [originKey, destinationKey]);
+    setDraftOrigin(draftDestination);
+    setDraftDestination(draftOrigin);
+  }, [draftOrigin, draftDestination]);
+
+  const handleSearch = useCallback(() => {
+    const from = draftOrigin.trim();
+    const to = draftDestination.trim();
+    if (!from || !to || from.toLowerCase() === to.toLowerCase()) return;
+    setSearchedRoute({ origin: draftOrigin, destination: draftDestination });
+  }, [draftOrigin, draftDestination]);
 
   const handleReset = useCallback(() => {
-    setOriginKey("");
-    setDestinationKey("");
+    setDraftOrigin("");
+    setDraftDestination("");
+    setSearchedRoute(null);
+    setPassengers(1);
   }, []);
 
   const handleSelectRoute = useCallback((route: StaticTransportRoute) => {
-    setOriginKey(route.origin.en.trim());
-    setDestinationKey(route.destination.en.trim());
+    setDraftOrigin(route.origin.en.trim());
+    setDraftDestination(route.destination.en.trim());
   }, []);
 
   return (
@@ -179,22 +232,35 @@ export default function FaresPage() {
       {routes.length > 0 && (
         <FareCalculator
           routes={routes}
-          originKey={originKey}
-          destinationKey={destinationKey}
-          onOriginChange={setOriginKey}
-          onDestinationChange={setDestinationKey}
+          originKey={draftOrigin}
+          destinationKey={draftDestination}
+          hasSearched={Boolean(searchedRoute)}
+          hasPendingChanges={hasPendingChanges}
+          onOriginChange={handleOriginChange}
+          onDestinationChange={handleDestinationChange}
           onSwap={handleSwap}
+          onSearch={handleSearch}
           onReset={handleReset}
-          matchedRoutes={matchedRoutes}
-          matchType={matchType}
+        />
+      )}
+
+      {searchedRoute && activeSearchLabel && (
+        <SelectedRouteFareCard
+          originLabel={activeSearchLabel.from}
+          destinationLabel={activeSearchLabel.to}
+          matchedRoutes={sortedMatchedRoutes}
+          matchType={searchResult.matchType}
+          passengers={passengers}
+          onPassengersChange={setPassengers}
+          onReset={handleReset}
         />
       )}
 
       <FareTable
         routes={routes}
-        filteredRoutes={matchedRoutes}
-        hasActiveFilter={hasActiveFilter}
-        activeFilterLabel={activeFilterLabel}
+        filteredRoutes={sortedMatchedRoutes}
+        hasActiveFilter={Boolean(searchedRoute)}
+        activeFilterLabel={activeSearchLabel}
         onResetFilter={handleReset}
         onSelectRoute={handleSelectRoute}
       />

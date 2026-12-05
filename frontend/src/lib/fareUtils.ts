@@ -27,6 +27,12 @@ export interface CalculatedFare {
   passengers: number;
 }
 
+export const VEHICLE_SORT_ORDER: Record<StaticTransportRoute["vehicle_type"], number> = {
+  cng_auto: 0,
+  tomtom: 1,
+  rickshaw: 2,
+};
+
 export const VEHICLE_META: Record<
   StaticTransportRoute["vehicle_type"],
   { short: BilingualText; full: BilingualText }
@@ -44,6 +50,27 @@ export const VEHICLE_META: Record<
     full: { bn: "ব্যাটারি রিকশা (Rickshaw)", en: "Battery Rickshaw" },
   },
 };
+
+/**
+ * Sorts matched routes in consistent vehicle order: CNG Auto, Tomtom, Rickshaw.
+ */
+export function sortRoutesByVehicle(routes: StaticTransportRoute[]): StaticTransportRoute[] {
+  return [...routes].sort(
+    (a, b) => (VEHICLE_SORT_ORDER[a.vehicle_type] ?? 99) - (VEHICLE_SORT_ORDER[b.vehicle_type] ?? 99),
+  );
+}
+
+/**
+ * Filters destination options to exclude the currently selected origin.
+ */
+export function getDestinationOptions(
+  locations: LocationOption[],
+  selectedOriginKey: string,
+): LocationOption[] {
+  const originNormalized = selectedOriginKey.trim().toLowerCase();
+  if (!originNormalized) return locations;
+  return locations.filter((loc) => loc.key.trim().toLowerCase() !== originNormalized);
+}
 
 export const LOCATION_ZONE_ALIASES: Record<string, string[]> = {
   kolatoli: ["kolatoli", "কলাতলী", "কলাতলি"],

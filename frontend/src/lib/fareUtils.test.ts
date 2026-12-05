@@ -4,7 +4,9 @@ import {
   calculateRouteFare,
   extractPopularPairs,
   extractUniqueLocations,
+  getDestinationOptions,
   matchRoutesForSelection,
+  sortRoutesByVehicle,
 } from "./fareUtils";
 
 const SAMPLE_ROUTES: StaticTransportRoute[] = [
@@ -161,5 +163,22 @@ describe("fareUtils", () => {
     expect(vehicleCalc.minTotal).toBe(500);
     expect(vehicleCalc.maxTotal).toBe(700);
     expect(vehicleCalc.multiplier).toBe(1);
+  });
+
+  it("filters destination options excluding the selected origin case-insensitively", () => {
+    const locations = extractUniqueLocations(SAMPLE_ROUTES);
+    expect(getDestinationOptions(locations, "")).toEqual(locations);
+
+    const filtered = getDestinationOptions(locations, "  kolatoli more ");
+    expect(filtered.map((loc) => loc.key)).not.toContain("Kolatoli More");
+    expect(filtered).toHaveLength(locations.length - 1);
+  });
+
+  it("sorts routes in CNG Auto, Tomtom, Rickshaw order without mutating input", () => {
+    const input = [SAMPLE_ROUTES[2], SAMPLE_ROUTES[1], SAMPLE_ROUTES[0]]; // rickshaw, tomtom, cng_auto
+    const sorted = sortRoutesByVehicle(input);
+
+    expect(sorted.map((r) => r.vehicle_type)).toEqual(["cng_auto", "tomtom", "rickshaw"]);
+    expect(input.map((r) => r.vehicle_type)).toEqual(["rickshaw", "tomtom", "cng_auto"]);
   });
 });

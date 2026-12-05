@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, RotateCcw } from "lucide-react";
+import { ArrowRight, Car, RotateCcw, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useLocale } from "@/context/LocaleProvider";
@@ -71,7 +71,7 @@ export function FareTable({
                 className="border-feature-fares-border bg-card text-feature-fares hover:bg-feature-fares-tint dark:text-amber-300"
               >
                 <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
-                {t("সব রুট দেখুন", "Show All")}
+                {t("সব রুট দেখুন", "Reset")}
               </Button>
             )}
           </div>
@@ -97,7 +97,7 @@ export function FareTable({
                   className="border-feature-fares-border bg-card text-feature-fares hover:bg-feature-fares-tint dark:text-amber-300"
                 >
                   <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
-                  {t("সব রুট দেখুন", "Show All")}
+                  {t("সব রুট দেখুন", "Reset")}
                 </Button>
               )}
             </div>
@@ -151,11 +151,17 @@ export function FareTable({
                         {vehicleLabel}
                       </td>
                       <td className="py-3 px-3 text-xs">
-                        <span className="rounded-md border border-feature-fares-border bg-feature-fares-tint px-2.5 py-0.5 font-semibold text-feature-fares dark:text-amber-300">
-                          {route.fare_basis === "per_person"
-                            ? t("জনপ্রতি (Per Person)", "Per Person")
-                            : t("রিজার্ভ (Per Vehicle)", "Reserve (Per Vehicle)")}
-                        </span>
+                        {route.fare_basis === "per_person" ? (
+                          <span className="inline-flex items-center gap-1 rounded-md border border-emerald-300 bg-emerald-50 px-2.5 py-0.5 font-semibold text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
+                            <Users className="h-3 w-3" />
+                            {t("জনপ্রতি (Per Person)", "Per Person")}
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 rounded-md border border-feature-fares-border bg-feature-fares-tint px-2.5 py-0.5 font-semibold text-feature-fares dark:text-amber-300">
+                            <Car className="h-3 w-3" />
+                            {t("রিজার্ভ (Per Vehicle)", "Reserve (Per Vehicle)")}
+                          </span>
+                        )}
                       </td>
                       <td className="py-3 px-3 font-bold text-feature-fares dark:text-amber-300">
                         {formatBdt(route.fare_min_bdt, locale)} –{" "}
