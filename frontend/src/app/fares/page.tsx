@@ -1,12 +1,14 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { TrainFront } from "lucide-react";
 import { FareCalculator } from "@/components/fares/FareCalculator";
 import { FareTable } from "@/components/fares/FareTable";
 import { useLocale } from "@/context/LocaleProvider";
 import { apiFetch } from "@/lib/api";
+import { extractUniqueLocations, matchRoutesForSelection } from "@/lib/fareUtils";
 import { type StaticTransportRoute, loadTier0Json } from "@/lib/staticData";
+import { pickLocalized } from "@/lib/utils";
 
 interface BackendFareItem {
   route_id: string;
@@ -37,6 +39,8 @@ export default function FaresPage() {
   const [isTier0Fallback, setIsTier0Fallback] = useState(false);
   const [isLoadingTier0, setIsLoadingTier0] = useState<boolean>(false);
   const [tier0Error, setTier0Error] = useState<boolean>(false);
+  const [originKey, setOriginKey] = useState<string>("");
+  const [destinationKey, setDestinationKey] = useState<string>("");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -80,6 +84,43 @@ export default function FaresPage() {
 
     return () => controller.abort();
   }, [locale]);
+
+  const { matched: matchedRoutes, matchType } = useMemo(
+    () => matchRoutesForSelection(routes, originKey, destinationKey),
+    [routes, originKey, destinationKey],
+  );
+
+  const hasActiveFilter = Boolean(originKey || destinationKey);
+
+  const activeFilterLabel = useMemo(() => {
+    if (!hasActiveFilter) return null;
+    const locations = extractUniqueLocations(routes);
+    const labelMap = new Map<string, string>();
+    for (const loc of locations) {
+      labelMap.set(loc.key.toLowerCase(), pickLocalized(loc.label, locale));
+    }
+    return {
+      from: originKey ? (labelMap.get(originKey.trim().toLowerCase()) ?? originKey) : "",
+      to: destinationKey
+        ? (labelMap.get(destinationKey.trim().toLowerCase()) ?? destinationKey)
+        : "",
+    };
+  }, [hasActiveFilter, routes, locale, originKey, destinationKey]);
+
+  const handleSwap = useCallback(() => {
+    setOriginKey(destinationKey);
+    setDestinationKey(originKey);
+  }, [originKey, destinationKey]);
+
+  const handleReset = useCallback(() => {
+    setOriginKey("");
+    setDestinationKey("");
+  }, []);
+
+  const handleSelectRoute = useCallback((route: StaticTransportRoute) => {
+    setOriginKey(route.origin.en.trim());
+    setDestinationKey(route.destination.en.trim());
+  }, []);
 
   return (
     <main className="mx-auto max-w-6xl space-y-6 px-4 py-8" data-feature="fares">
@@ -135,8 +176,28 @@ export default function FaresPage() {
         </div>
       )}
 
-      {routes.length > 0 && <FareCalculator routes={routes} />}
-      <FareTable routes={routes} />
+      {routes.length > 0 && (
+        <FareCalculator
+          routes={routes}
+          originKey={originKey}
+          destinationKey={destinationKey}
+          onOriginChange={setOriginKey}
+          onDestinationChange={setDestinationKey}
+          onSwap={handleSwap}
+          onReset={handleReset}
+          matchedRoutes={matchedRoutes}
+          matchType={matchType}
+        />
+      )}
+
+      <FareTable
+        routes={routes}
+        filteredRoutes={matchedRoutes}
+        hasActiveFilter={hasActiveFilter}
+        activeFilterLabel={activeFilterLabel}
+        onResetFilter={handleReset}
+        onSelectRoute={handleSelectRoute}
+      />
     </main>
   );
 }
