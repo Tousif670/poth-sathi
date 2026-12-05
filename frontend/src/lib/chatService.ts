@@ -1,5 +1,5 @@
 import { ApiError } from "./api";
-import { retrieveMatchingHotels } from "./hotelUtils";
+import { formatCompactHotelLine, retrieveMatchingHotels } from "./hotelUtils";
 import {
   type EmergencySafetyAlert,
   type OfflineChatCard,
@@ -55,6 +55,9 @@ export interface SendChatMessageResult {
 }
 
 export const GEMINI_KEY_STORAGE_KEY = "pothsathi_gemini_api_key";
+export const GEMINI_REQUEST_TIMEOUT_MS = 60_000;
+export const GEMINI_MAX_TRANSIENT_RETRIES = 1;
+export const GEMINI_RETRY_DELAY_MS = 400;
 
 /**
  * Primary model is `gemini-2.5-flash` via the Gemini REST API.
@@ -302,22 +305,22 @@ function buildSystemInstruction(lang: Locale, groundingData: string): string {
   const coreRules =
     lang === "bn"
       ? [
-          "তুমি পথসাথী (PothSathi), কক্সবাজার, বাংলাদেশের জন্য নির্মিত একজন দক্ষ, আন্তরিক এবং রিয়েল-টাইম এআই ভ্রমণ সহকারী।",
+          "তুমি পথসাথী (PothSathi), কক্সবাজারের জন্য একটি দ্রুত ও আন্তরিক এআই ভ্রমণ সহকারী।",
           "নির্দেশনা:",
-          "১. ব্যবহারকারী যে ভাষায় প্রশ্ন করেছেন ঠিক সেই ভাষায় (বাংলায় প্রশ্ন করলে স্বাভাবিক ও প্রাঞ্জল বাংলায়, ইংরেজিতে প্রশ্ন করলে ইংরেজিতে) উত্তর দাও।",
-          "২. কক্সবাজার ভ্রমণ সংক্রান্ত প্রতিটি প্রশ্ন—ভ্রমণ পরিকল্পনা (১–৩ দিনের ট্যুর প্ল্যান/ইটিনারারি), সৈকত ও দর্শনীয় স্থানের অবস্থান (কলাতলী, সুগন্ধা, লাবণী, হিমছড়ি, ইনানী, মেরিন ড্রাইভ), যাতায়াত ও ভাড়া, হোটেল, সৈকত নিরাপত্তা ও পতাকা, স্থানীয় খাবার এবং সাধারণ ভ্রমণ পরামর্শ—স্বাভাবিক কথোপকথনের ভঙ্গিতে সুন্দর ও সুনির্দিষ্টভাবে উত্তর দাও।",
-          "৩. ব্যবহারকারী হোটেল চাইলে নিচের MATCHED HOTELS (TOP 8 JSON) থেকে ব্যবহারকারীর বাজেট, এলাকা ও সুবিধার সাথে সবচেয়ে ভালো মেলে এমন ৩–৪টি হোটেল সুপারিশ করো। প্রতিটি হোটেলের নাম, এলাকা, আনুমানিক ভাড়ার সীমা (৳min - ৳max), সৈকত থেকে দূরত্ব (কিমি), রেটিং এবং মূল সুবিধাসমূহ স্পষ্টভাবে উল্লেখ করো।",
-          "৪. কখনো নিজের মনগড়া হোটেলের নাম, ফোন নম্বর, বা কাল্পনিক ভাড়া তৈরি করো না। নির্দিষ্ট হোটেল, রুট ভাড়া, সৈকত পতাকা ও জরুরি স্থানের জন্য নিচের PothSathi কক্সবাজার রেফারেন্স ডাটা ব্যবহার করো এবং নির্দেশনামূলক/নমুনা তথ্যের ক্ষেত্রে সংক্ষেপে 'নির্দেশনামূলক/আনুমানিক তথ্য' উল্লেখ করো।",
-          "৫. জীবনরক্ষাকারী জরুরি পরিস্থিতিতে অবিলম্বে জাতীয় জরুরি সেবা ৯৯৯ এ কল করতে বলো। কখনো ব্যবহারকারীর নাম, ফোন নম্বর বা ইমেইল চাইবে না।",
+          "১. ব্যবহারকারীর ভাষায় (বাংলা/বাংলিশে বাংলা, ইংরেজিতে ইংরেজি) সংক্ষিপ্ত ও প্রাঞ্জল উত্তর দাও।",
+          "২. কক্সবাজার ভ্রমণ, ট্যুর প্ল্যান, যাতায়াত, ভাড়া, হোটেল ও সৈকত নিরাপত্তা প্রশ্নের সঠিক উত্তর দাও।",
+          "৩. হোটেল চাইলে নিচের MATCHED HOTELS (TOP 5) থেকে বাজেট ও এলাকার সাথে মেলে এমন সেরা ৩–৫টি হোটেল (নাম, এলাকা, ৳ভাড়া, সৈকত থেকে দূরত্ব, রেটিং ও সুবিধা) সুপারিশ করো এবং 'নির্দেশনামূলক তথ্য' উল্লেখ করো।",
+          "৪. মনগড়া হোটেল, ফোন নম্বর বা কাল্পনিক ভাড়া তৈরি করো না।",
+          "৫. জরুরি বিপদে ৯৯৯ কল করতে বলো; ব্যক্তিগত তথ্য চাইবে না।",
         ].join("\n")
       : [
-          "You are PothSathi (পথসাথী), an intelligent, warm, real-time AI travel assistant for Cox's Bazar, Bangladesh.",
+          "You are PothSathi (পথসাথী), a warm, fast AI travel assistant for Cox's Bazar, Bangladesh.",
           "INSTRUCTIONS:",
-          "1. Always reply naturally and fluently in the exact language the user writes in (English for English queries, Bengali for Bengali/Banglish queries).",
-          "2. Helpfully and conversationally answer every Cox's Bazar travel question—including day-by-day itineraries, beach & landmark locations (Kolatoli, Sugandha, Laboni, Himchari, Inani, Marine Drive), local transport & fares, hotel options, beach safety flags & rip-current tips, local seafood/dining advice, and general travel guidance.",
-          "3. When recommending hotels, choose the best 3–4 hotels from the MATCHED HOTELS (TOP 8 JSON) below matching the user's budget, location, and amenities. Clearly state each hotel's name, area, approximate nightly price range (৳min - ৳max), distance to beach (km), rating, and key facilities.",
-          "4. NEVER invent fake hotel names, phone numbers, or fabricated prices. Ground specific hotels, fares, beach flags, and essential places in the PothSathi Cox's Bazar Reference Context below, and note briefly when figures are indicative (is_indicative=true / verified=false).",
-          "5. In any life-safety emergency, instruct the user to call National Emergency 999 immediately. Never ask for or repeat personal data (name, email, phone).",
+          "1. Reply naturally and concisely in the user's language (English for English, Bengali for Bengali/Banglish).",
+          "2. Answer Cox's Bazar questions on itineraries, landmarks, fares, hotels, beach safety flags, dining, and travel tips.",
+          "3. For hotel requests, recommend the best 3–5 matching hotels from MATCHED HOTELS (TOP 5) below with name, area, nightly range (৳min–৳max), beach distance, rating, and key amenities, noting data is indicative.",
+          "4. NEVER invent hotel names, phone numbers, or prices.",
+          "5. In emergencies, instruct calling 999 immediately. Never ask for personal data.",
         ].join("\n");
 
   return `${coreRules}\n\n${groundingData}`;
@@ -368,6 +371,42 @@ async function extractGeminiErrorDetail(resp: Response): Promise<string> {
   return `Gemini API HTTP ${resp.status} (${resp.statusText || "Request failed"})`;
 }
 
+function sleepMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function fetchGeminiWithTimeoutAndRetry(
+  endpoint: string,
+  requestBody: Record<string, unknown>,
+): Promise<Response> {
+  for (let attempt = 0; attempt <= GEMINI_MAX_TRANSIENT_RETRIES; attempt += 1) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), GEMINI_REQUEST_TIMEOUT_MS);
+    try {
+      const resp = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(requestBody),
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      return resp;
+    } catch (err: unknown) {
+      clearTimeout(timer);
+      const isTimeout = err instanceof Error && err.name === "AbortError";
+      if (attempt < GEMINI_MAX_TRANSIENT_RETRIES) {
+        await sleepMs(GEMINI_RETRY_DELAY_MS);
+        continue;
+      }
+      const reason = isTimeout
+        ? `Request to Gemini API timed out (${GEMINI_REQUEST_TIMEOUT_MS / 1000}s).`
+        : "Network error reaching Gemini API. Check your internet connection.";
+      throw new DirectGeminiError(reason, 0);
+    }
+  }
+  throw new DirectGeminiError("Network error reaching Gemini API. Check your internet connection.", 0);
+}
+
 async function callDirectGeminiApi(params: {
   apiKey: string;
   sanitizedMessage: string;
@@ -376,62 +415,35 @@ async function callDirectGeminiApi(params: {
   sessionId?: string | null;
   emergencyAlert?: EmergencySafetyAlert | null;
 }): Promise<ChatApiPayload> {
-  const [baseContext, allHotels] = await Promise.all([
-    buildBaseCoxsBazarContext(),
-    loadCachedHotels(),
-  ]);
-
+  const allHotels = await loadCachedHotels();
   const retrieval = retrieveMatchingHotels(
     allHotels,
     params.sanitizedMessage,
     params.history,
-    8,
+    5,
   );
 
-  let hotelContextSection: string;
+  let groundingData: string;
   if (retrieval.isHotelQuery && retrieval.topHotels.length > 0) {
-    const compactTop8 = retrieval.topHotels.map((h) => ({
-      id: h.hotel_id,
-      name_en: h.name_en,
-      name_bn: h.name_bn,
-      category: h.category,
-      area_en: h.area_en,
-      area_bn: h.area_bn,
-      price_min_bdt: h.price_min_bdt,
-      price_max_bdt: h.price_max_bdt,
-      distance_to_beach_km: h.distance_to_beach_km,
-      rating: h.rating,
-      review_count: h.review_count,
-      amenities: h.amenities,
-      is_indicative: h.is_indicative,
-    }));
-    hotelContextSection = [
-      `MATCHED HOTELS (TOP ${compactTop8.length} JSON FROM ${allHotels.length}-HOTEL DATASET, ${retrieval.totalMatchingPool} candidate matches):`,
-      `Extracted User Constraints: ${JSON.stringify(retrieval.constraints)}`,
-      JSON.stringify(compactTop8, null, 2),
+    // Keep hotel RAG prompts ultra-slim: omit unrelated baseContext and pass only compact single lines
+    const compactLines = retrieval.topHotels.map(formatCompactHotelLine);
+    groundingData = [
+      `MATCHED HOTELS (TOP ${compactLines.length} FROM ${allHotels.length}-HOTEL DATASET, indicative):`,
+      "Format: name_en | area | price_min–price_max | rating | distance_to_beach_km | top 3 amenities",
+      ...compactLines,
     ].join("\n");
   } else {
-    hotelContextSection = [
+    const baseContext = await buildBaseCoxsBazarContext();
+    const overviewSection = [
       `COX'S BAZAR HOTEL DATASET OVERVIEW (${allHotels.length || 400} indicative hotels across 11 zones):`,
       "- Zones: Kolatoli, Sugandha Beach, Laboni Beach, Marine Drive Road, Inani Beach, Himchari, Kolatoli Road (Town), Dolphin Mor, Jhilongja, Teknaf Road, Ukhia.",
       "- Categories: Budget, 2-Star, 3-Star, 4-Star, 5-Star. Ask for a location, budget (BDT), or amenities to get tailored hotel picks.",
     ].join("\n");
+    groundingData = `${baseContext}\n\n${overviewSection}`;
   }
 
-  const groundingData = `${baseContext}\n\n${hotelContextSection}`;
   const systemInstruction = buildSystemInstruction(params.lang, groundingData);
   const contents = buildGeminiContents(params.history, params.sanitizedMessage);
-
-  const requestBody = {
-    systemInstruction: {
-      parts: [{ text: systemInstruction }],
-    },
-    contents,
-    generationConfig: {
-      temperature: 0.4,
-      maxOutputTokens: 1536,
-    },
-  };
 
   const candidateModels: string[] = [];
   if (cachedWorkingModelByKey && cachedWorkingModelByKey.key === params.apiKey) {
@@ -454,25 +466,25 @@ async function callDirectGeminiApi(params: {
       params.apiKey,
     )}`;
 
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 25000);
-    let resp: Response;
-    try {
-      resp = await fetch(endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(requestBody),
-        signal: controller.signal,
-      });
-    } catch (err: unknown) {
-      clearTimeout(timer);
-      const reason =
-        err instanceof Error && err.name === "AbortError"
-          ? "Request to Gemini API timed out (25s)."
-          : "Network error reaching Gemini API. Check your internet connection.";
-      throw new DirectGeminiError(reason, 0);
-    } finally {
-      clearTimeout(timer);
+    const buildBody = (includeThinkingConfig: boolean) => ({
+      systemInstruction: {
+        parts: [{ text: systemInstruction }],
+      },
+      contents,
+      generationConfig: {
+        temperature: 0.4,
+        maxOutputTokens: 1024,
+        ...(includeThinkingConfig ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
+      },
+    });
+
+    const useThinkingBudgetZero =
+      modelId === "gemini-2.5-flash" || modelId === "gemini-3.5-flash";
+    let resp = await fetchGeminiWithTimeoutAndRetry(endpoint, buildBody(useThinkingBudgetZero));
+
+    // If thinkingConfig is rejected with HTTP 400 on this endpoint/version, retry once without it
+    if (!resp.ok && resp.status === 400 && useThinkingBudgetZero) {
+      resp = await fetchGeminiWithTimeoutAndRetry(endpoint, buildBody(false));
     }
 
     lastStatus = resp.status;
@@ -648,7 +660,7 @@ export async function sendChatMessage(
     }
 
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 18000);
+    const timer = setTimeout(() => controller.abort(), GEMINI_REQUEST_TIMEOUT_MS);
 
     try {
       const resp = await fetch(`${apiBase}/api/v1/chat/messages`, {

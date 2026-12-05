@@ -6,6 +6,8 @@ describe("Pre-LLM Emergency Safety Check & Language Detection", () => {
     expect(detectQueryLanguage("কলাতলী থেকে ইনানী ভাড়া কত?", "en")).toBe("bn");
     expect(detectQueryLanguage("Give me a 2-day Cox's Bazar travel plan", "bn")).toBe("en");
     expect(detectQueryLanguage("kolatoli theke inani bhara koto", "bn")).toBe("bn");
+    expect(detectQueryLanguage("marin drive road e boudget er moddhe hotel khoje daw", "bn")).toBe("bn");
+    expect(detectQueryLanguage("Suggest hotels in Marine Drive under 3000 BDT", "bn")).toBe("en");
   });
 
   it("triggers instant 999 SOS alert for drowning, heart attack, fire, theft, and 999 keywords", () => {

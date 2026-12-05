@@ -6,6 +6,7 @@ import {
   HOTEL_AREA_OPTIONS,
   extractHotelQueryConstraints,
   filterAndSortHotels,
+  formatCompactHotelLine,
   hasHotelIntent,
   retrieveMatchingHotels,
 } from "./hotelUtils";
@@ -108,19 +109,50 @@ describe("400-hotel dataset & hotelUtils", () => {
     expect(luxuryConstraints.amenities).toContain("spa");
   });
 
-  it("retrieves at most 8 relevant hotels matching user budget, location, and amenities", () => {
+  it("retrieves at most 5 relevant hotels matching user budget, location, and amenities", () => {
     const res = retrieveMatchingHotels(
       allHotels,
       "Suggest hotels in Kolatoli under 3500 BDT with wifi and ac",
       [],
-      8,
     );
     expect(res.isHotelQuery).toBe(true);
     expect(res.topHotels.length).toBeGreaterThan(0);
-    expect(res.topHotels.length).toBeLessThanOrEqual(8);
+    expect(res.topHotels.length).toBeLessThanOrEqual(5);
     for (const h of res.topHotels) {
       expect(h.area).toBe("kolatoli");
       expect(h.price_min_bdt).toBeLessThanOrEqual(3500);
+    }
+  });
+
+  it("matches Banglish query 'marin drive road e boudget er moddhe hotel khoje daw' and formats compact lines", () => {
+    const query = "marin drive road e boudget er moddhe hotel khoje daw";
+    expect(hasHotelIntent(query)).toBe(true);
+
+    const constraints = extractHotelQueryConstraints(query);
+    expect(constraints.areas).toContain("marine_drive");
+    expect(constraints.budgetTier).toBe("budget");
+    expect(constraints.maxPriceBdt).toBe(2500);
+
+    const res = retrieveMatchingHotels(allHotels, query);
+    expect(res.isHotelQuery).toBe(true);
+    expect(res.topHotels.length).toBeGreaterThan(0);
+    expect(res.topHotels.length).toBeLessThanOrEqual(5);
+    for (const h of res.topHotels) {
+      expect(h.area).toBe("marine_drive");
+      expect(h.price_min_bdt).toBeLessThanOrEqual(2500);
+
+      const line = formatCompactHotelLine({
+        ...h,
+        amenities: ["wifi", "ac", "sea_view", "parking"],
+      });
+      expect(line).not.toContain("\n");
+      expect(line).toContain(h.name_en);
+      expect(line).toContain(h.area_en);
+      expect(line).toContain(`৳${h.price_min_bdt}–৳${h.price_max_bdt}`);
+      expect(line).toContain(`★${h.rating}`);
+      expect(line).toContain("km from beach");
+      expect(line).toContain("wifi, ac, sea_view");
+      expect(line).not.toContain("parking");
     }
   });
 });

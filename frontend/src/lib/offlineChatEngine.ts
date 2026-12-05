@@ -193,7 +193,22 @@ const BANGLISH_HINT_TOKENS = [
   "bachao",
   "agun",
   "churi",
+  "moddhe",
+  "khoje",
+  "khuje",
+  "daw",
+  "dao",
+  "boudget",
+  "dorkar",
+  "thakar",
+  "thakbo",
+  "lagbe",
+  "bhalo",
+  "valo",
+  "theke",
 ];
+
+const BANGLISH_TOKEN_REGEX = new RegExp(`\\b(?:${BANGLISH_HINT_TOKENS.join("|")})\\b`, "i");
 
 export function detectQueryLanguage(message: string, fallbackLocale: Locale): Locale {
   for (const ch of message) {
@@ -201,8 +216,7 @@ export function detectQueryLanguage(message: string, fallbackLocale: Locale): Lo
       return "bn";
     }
   }
-  const lower = message.toLowerCase();
-  if (/[a-z]/i.test(message) && !BANGLISH_HINT_TOKENS.some((tok) => lower.includes(tok))) {
+  if (/[a-z]/i.test(message) && !BANGLISH_TOKEN_REGEX.test(message)) {
     return "en";
   }
   return fallbackLocale;

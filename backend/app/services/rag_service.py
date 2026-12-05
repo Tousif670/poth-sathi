@@ -35,7 +35,7 @@ def _extract_locations(query: str) -> list[str]:
         ("kolatoli", ["kolatoli", "কলাতলী", "কলাতলি"]),
         ("sugandha", ["sugandha", "সুগন্ধা"]),
         ("laboni", ["laboni", "লাবণী", "লাবনী"]),
-        ("marine_drive", ["marine drive", "মেরিন ড্রাইভ"]),
+        ("marine_drive", ["marine drive", "marin drive", "মেরিন ড্রাইভ"]),
         ("inani", ["inani", "ইনানী", "ইনানি"]),
         ("himchari", ["himchari", "হিমছড়ি", "হিমছড়ি"]),
         ("dolphin_mor", ["dolphin mor", "dolphin more", "ডলফিন মোড়", "ডলফিন মোড়"]),

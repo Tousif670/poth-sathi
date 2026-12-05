@@ -282,8 +282,10 @@ export interface HotelRetrievalResult {
 const HOTEL_INTENT_KEYWORDS = [
   "hotel",
   "hotels",
+  "hotell",
   "resort",
   "resorts",
+  "resot",
   "motel",
   "inn",
   "lodge",
@@ -309,7 +311,10 @@ const HOTEL_INTENT_KEYWORDS = [
   "গেস্ট হাউস",
   "বুকিং",
   "thakar",
+  "thakte",
   "thakbo",
+  "thakar jayga",
+  "thakar jaiga",
 ];
 
 const AREA_ALIASES: Array<{ area: HotelArea; patterns: string[] }> = [
@@ -318,12 +323,23 @@ const AREA_ALIASES: Array<{ area: HotelArea; patterns: string[] }> = [
     area: "kolatoli_town",
     patterns: ["kolatoli road", "kolatoli town", "কলাতলী রোড", "কলাতলি রোড"],
   },
-  { area: "kolatoli", patterns: ["kolatoli", "kalatoli", "কলাতলী", "কলাতলি"] },
-  { area: "sugandha", patterns: ["sugandha", "sugondha", "সুগন্ধা"] },
-  { area: "laboni", patterns: ["laboni", "লাবণী", "লাবনী"] },
-  { area: "marine_drive", patterns: ["marine drive", "মেরিন ড্রাইভ"] },
-  { area: "inani", patterns: ["inani", "ইনানী", "ইনানি"] },
-  { area: "himchari", patterns: ["himchari", "হিমছড়ি", "হিমছড়ি"] },
+  { area: "kolatoli", patterns: ["kolatoli", "kalatoli", "kolatuli", "kalatuli", "কলাতলী", "কলাতলি"] },
+  { area: "sugandha", patterns: ["sugandha", "sugondha", "suganda", "সুগন্ধা"] },
+  { area: "laboni", patterns: ["laboni", "labony", "লাবণী", "লাবনী"] },
+  {
+    area: "marine_drive",
+    patterns: [
+      "marine drive",
+      "marin drive",
+      "marine-drive",
+      "marin-drive",
+      "marinedrive",
+      "marindrive",
+      "মেরিন ড্রাইভ",
+    ],
+  },
+  { area: "inani", patterns: ["inani", "inanee", "ইনানী", "ইনানি"] },
+  { area: "himchari", patterns: ["himchari", "himchori", "হিমছড়ি", "হিমছড়ি"] },
   { area: "dolphin_mor", patterns: ["dolphin mor", "dolphin more", "ডলফিন মোড়", "ডলফিন মোড়"] },
   { area: "jhilongja", patterns: ["jhilongja", "ঝিলংজা", "ঝিলংঝা"] },
   { area: "teknaf_road", patterns: ["teknaf", "টেকনাফ"] },
@@ -421,7 +437,7 @@ export function extractHotelQueryConstraints(message: string): HotelQueryConstra
   ) {
     budgetTier = "luxury";
   } else if (
-    /(cheap|cheapest|budget|low[\s-]*cost|affordable|economical|কম দাম|কম বাজেট|সস্তা|বাজেট)/i.test(
+    /(cheap|cheapest|budget|boudget|budjet|bajet|bajat|low[\s-]*cost|affordable|economical|kom\s*dam|kom\s*budget|kom\s*boudget|sosta|shosta|কম দাম|কম বাজেট|সস্তা|বাজেট)/i.test(
       lower,
     )
   ) {
@@ -510,7 +526,7 @@ export function retrieveMatchingHotels(
   hotels: StaticHotel[],
   message: string,
   history: Array<{ role: string; content: string }> = [],
-  limit = 8,
+  limit = 5,
 ): HotelRetrievalResult {
   const isHotelQuery = hasHotelIntent(message, history);
   const constraints = extractHotelQueryConstraints(message);
@@ -675,4 +691,17 @@ export function retrieveMatchingHotels(
     totalMatchingPool: pool.length,
     topHotels: scored.slice(0, limit),
   };
+}
+
+/**
+ * Formats a retrieved hotel into a compact single line for slim Gemini RAG prompts.
+ * Includes only: name_en, area, price_min–price_max, rating, distance_to_beach_km, and top 3 amenities.
+ */
+export function formatCompactHotelLine(hotel: RetrievedHotelMatch): string {
+  const distText =
+    hotel.distance_to_beach_km !== null && hotel.distance_to_beach_km !== undefined
+      ? `${hotel.distance_to_beach_km}km from beach`
+      : "beach dist N/A";
+  const topAmenities = hotel.amenities.slice(0, 3).map(normalizeAmenity).join(", ") || "standard";
+  return `- ${hotel.name_en} | ${hotel.area_en} | ৳${hotel.price_min_bdt}–৳${hotel.price_max_bdt} | ★${hotel.rating} | ${distText} | ${topAmenities}`;
 }

@@ -81,7 +81,7 @@ class ToolExecutor:
                     max_price_bdt=max_price_val,
                     amenities=amenities,
                     lang=lang,
-                    limit=8,
+                    limit=5,
                 )
                 for h in res.items:
                     out.cards.append(

@@ -136,22 +136,31 @@ class LLMClient:
         model_id = primary_model
         timed_out = False
 
-        async with httpx.AsyncClient(timeout=25.0) as client:
+        async with httpx.AsyncClient(timeout=60.0) as client:
             for idx, candidate in enumerate(candidate_models):
                 model_id = candidate
                 url = (
                     f"https://generativelanguage.googleapis.com/v1beta/models/"
                     f"{model_id}:generateContent?key={api_key}"
                 )
+                model_payload = dict(payload)
+                gen_config = dict(payload["generationConfig"])
+                if model_id in ("gemini-2.5-flash", "gemini-3.5-flash"):
+                    gen_config["thinkingConfig"] = {"thinkingBudget": 0}
+                model_payload["generationConfig"] = gen_config
+
                 timed_out = False
                 has_more_models = idx < len(candidate_models) - 1
                 for attempt in range(len(retry_delays) + 1):
                     try:
-                        resp = await client.post(url, json=payload)
+                        resp = await client.post(url, json=model_payload)
                     except httpx.TimeoutException:
-                        logger.warning(f"Gemini chat request timed out (model={model_id}).")
+                        logger.warning(f"Gemini chat request timed out (model={model_id}, attempt={attempt + 1}).")
                         timed_out = True
                         resp = None
+                        if attempt < 1:
+                            await asyncio.sleep(0.4)
+                            continue
                         break
                     except httpx.HTTPError as exc:
                         logger.warning(

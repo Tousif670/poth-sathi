@@ -3,6 +3,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DirectGeminiError,
+  GEMINI_REQUEST_TIMEOUT_MS,
   MissingGeminiKeyError,
   clearTier0GroundingCache,
   sendChatMessage,
@@ -106,11 +107,11 @@ describe("chatService (Online Gemini AI Primary Engine)", () => {
     expect(serializedBody).toContain("POTHSATHI COX'S BAZAR REFERENCE CONTEXT");
     expect(serializedBody).toContain("Kolatoli More");
     expect(serializedBody).toContain("Inani Beach");
-    expect(serializedBody).not.toContain("MATCHED HOTELS (TOP 8 JSON FROM");
+    expect(serializedBody).not.toContain("MATCHED HOTELS (TOP 5 FROM");
     expect(serializedBody).toContain("COX'S BAZAR HOTEL DATASET OVERVIEW");
   });
 
-  it("retrieves top 8 matching hotels from the 400-hotel dataset for hotel queries without dumping all 400", async () => {
+  it("retrieves at most 5 matching hotels formatted as compact single lines for hotel queries without dumping all 400", async () => {
     process.env.NEXT_PUBLIC_GEMINI_API_KEY = "AIzaSyTestDirectGeminiKey123456789";
     process.env.NEXT_PUBLIC_API_URL = "";
 
@@ -139,7 +140,7 @@ describe("chatService (Online Gemini AI Primary Engine)", () => {
                 content: {
                   parts: [
                     {
-                      text: "কলাতলী এলাকায় ৩০০০ টাকার মধ্যে সেরা কিছু হোটেল হলো...",
+                      text: "মেরিন ড্রাইভ রোডে বাজেটের মধ্যে সেরা কিছু হোটেল হলো...",
                     },
                   ],
                 },
@@ -156,7 +157,7 @@ describe("chatService (Online Gemini AI Primary Engine)", () => {
     vi.stubGlobal("fetch", mockFetch);
 
     const res = await sendChatMessage({
-      message: "কলাতলীতে ৩০০০ টাকার মধ্যে ওয়াইফাই সহ হোটেল সাজেশন দাও",
+      message: "marin drive road e boudget er moddhe hotel khoje daw",
       locale: "bn",
     });
 
@@ -168,16 +169,116 @@ describe("chatService (Online Gemini AI Primary Engine)", () => {
       )?.systemInstruction?.parts?.[0]?.text ?? "",
     );
 
-    expect(systemText).toContain("MATCHED HOTELS (TOP 8 JSON FROM 400-HOTEL DATASET");
-    const idMatches = systemText.match(/"id":\s*"H\d+"/g) ?? [];
-    expect(idMatches.length).toBeLessThanOrEqual(8);
-    expect(idMatches.length).toBeGreaterThan(0);
+    expect(systemText).toContain("MATCHED HOTELS (TOP 5 FROM 400-HOTEL DATASET");
+    expect(systemText).not.toContain('"hotel_id"');
+    expect(systemText).not.toContain('"id":');
+    expect(systemText).not.toContain("POTHSATHI COX'S BAZAR REFERENCE CONTEXT");
+    expect(systemText.length).toBeLessThan(2500);
+
+    const hotelLines = systemText
+      .split("\n")
+      .filter((line) => line.startsWith("- ") && line.includes("Marine Drive Road"));
+    expect(hotelLines.length).toBeGreaterThan(0);
+    expect(hotelLines.length).toBeLessThanOrEqual(5);
 
     expect(res.payload.tool_calls_used).toContain("hotel_rag_400");
     expect(res.payload.cards.length).toBeGreaterThan(0);
     expect(res.payload.cards.length).toBeLessThanOrEqual(4);
     expect(res.payload.cards[0]?.type).toBe("hotel");
     expect(res.payload.sources[0]?.source_id).toBe("hotels.json");
+  });
+
+  it("uses 60s timeout and retries once automatically on transient AbortError before succeeding", async () => {
+    expect(GEMINI_REQUEST_TIMEOUT_MS).toBe(60_000);
+    process.env.NEXT_PUBLIC_GEMINI_API_KEY = "AIzaSyTestDirectGeminiKey123456789";
+    process.env.NEXT_PUBLIC_API_URL = "";
+
+    let geminiAttempts = 0;
+    const mockFetch = vi.fn(async (input: RequestInfo | URL) => {
+      const urlStr = String(input);
+      if (urlStr.includes("generativelanguage.googleapis.com")) {
+        geminiAttempts += 1;
+        if (geminiAttempts === 1) {
+          const abortErr = new Error("Aborted");
+          abortErr.name = "AbortError";
+          throw abortErr;
+        }
+        return new Response(
+          JSON.stringify({
+            candidates: [{ content: { parts: [{ text: "Marine Drive hotel reply after retry." }] } }],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response("[]", { status: 200, headers: { "Content-Type": "application/json" } });
+    });
+    vi.stubGlobal("fetch", mockFetch);
+
+    const res = await sendChatMessage({
+      message: "Where is Sugandha Beach?",
+      locale: "en",
+    });
+
+    expect(geminiAttempts).toBe(2);
+    expect(res.payload.answer_text).toBe("Marine Drive hotel reply after retry.");
+  });
+
+  it("retries once automatically on transient network error and succeeds on 2nd attempt", async () => {
+    process.env.NEXT_PUBLIC_GEMINI_API_KEY = "AIzaSyTestDirectGeminiKey123456789";
+    process.env.NEXT_PUBLIC_API_URL = "";
+
+    let geminiAttempts = 0;
+    const mockFetch = vi.fn(async (input: RequestInfo | URL) => {
+      const urlStr = String(input);
+      if (urlStr.includes("generativelanguage.googleapis.com")) {
+        geminiAttempts += 1;
+        if (geminiAttempts === 1) {
+          throw new TypeError("Failed to fetch");
+        }
+        return new Response(
+          JSON.stringify({
+            candidates: [{ content: { parts: [{ text: "Recovered after transient network error." }] } }],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response("[]", { status: 200, headers: { "Content-Type": "application/json" } });
+    });
+    vi.stubGlobal("fetch", mockFetch);
+
+    const res = await sendChatMessage({
+      message: "Where is Sugandha Beach?",
+      locale: "en",
+    });
+
+    expect(geminiAttempts).toBe(2);
+    expect(res.payload.answer_text).toBe("Recovered after transient network error.");
+  });
+
+  it("throws 60s timeout error only after 1 automatic retry fails", async () => {
+    process.env.NEXT_PUBLIC_GEMINI_API_KEY = "AIzaSyTestDirectGeminiKey123456789";
+    process.env.NEXT_PUBLIC_API_URL = "";
+
+    let geminiAttempts = 0;
+    const mockFetch = vi.fn(async (input: RequestInfo | URL) => {
+      const urlStr = String(input);
+      if (urlStr.includes("generativelanguage.googleapis.com")) {
+        geminiAttempts += 1;
+        const abortErr = new Error("Aborted");
+        abortErr.name = "AbortError";
+        throw abortErr;
+      }
+      return new Response("[]", { status: 200, headers: { "Content-Type": "application/json" } });
+    });
+    vi.stubGlobal("fetch", mockFetch);
+
+    await expect(
+      sendChatMessage({
+        message: "Where is Sugandha Beach?",
+        locale: "en",
+      }),
+    ).rejects.toThrowError(new DirectGeminiError("Request to Gemini API timed out (60s).", 0));
+    expect(geminiAttempts).toBe(2);
   });
 
   it("attaches an instant 999 SOS emergency_alert alongside the online Gemini AI response", async () => {
