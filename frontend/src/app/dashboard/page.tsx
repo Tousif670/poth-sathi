@@ -316,45 +316,21 @@ export default function DashboardPage() {
 
   return (
     <main className="mx-auto max-w-6xl space-y-6 px-4 py-6" data-feature="dashboard">
-      {/* Slim Professional Top Header Bar */}
+      {/* Pure Greeting Header Bar */}
       <section
         aria-label={t("ড্যাশবোর্ড শিরোনাম", "Dashboard header")}
-        className="flex flex-col gap-3 rounded-xl border border-border/70 bg-card px-5 py-4 shadow-2xs sm:flex-row sm:items-center sm:justify-between"
+        className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-border/70 bg-card px-5 py-3.5 shadow-2xs"
       >
-        <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-          <h1 className="truncate text-lg font-bold tracking-tight text-foreground sm:text-xl">
-            {t(
-              `স্বাগতম, ${user?.display_name || messages.auth.guest}`,
-              `Welcome, ${user?.display_name || messages.auth.guest}`,
-            )}
-          </h1>
-          <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-feature-home-border bg-feature-home-tint px-2.5 py-0.5 text-xs font-semibold text-feature-home dark:text-teal-300">
-            <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>{t("যাচাইকৃত", "Verified")}</span>
-          </span>
-        </div>
-
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
-          <Link href="/chat">
-            <Button
-              size="sm"
-              className="h-8 gap-1.5 bg-feature-home px-3 text-white shadow-xs hover:bg-feature-home-hover"
-            >
-              <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{t("AI চ্যাট", "AI Chat")}</span>
-            </Button>
-          </Link>
-          <Link href="/emergency">
-            <Button
-              size="sm"
-              variant="destructive"
-              className="h-8 gap-1.5 bg-feature-emergency px-3 text-white shadow-xs hover:bg-feature-emergency-hover"
-            >
-              <PhoneCall className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{t(`SOS ${toBengaliDigits("999")}`, "SOS 999")}</span>
-            </Button>
-          </Link>
-        </div>
+        <h1 className="min-w-0 truncate text-lg font-bold tracking-tight text-foreground sm:text-xl">
+          {t(
+            `স্বাগতম, ${user?.display_name || messages.auth.guest}`,
+            `Welcome, ${user?.display_name || messages.auth.guest}`,
+          )}
+        </h1>
+        <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-feature-home-border bg-feature-home-tint px-2.5 py-0.5 text-xs font-semibold text-feature-home dark:text-teal-300">
+          <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>{t("যাচাইকৃত", "Verified")}</span>
+        </span>
       </section>
 
       {/* Compact Live Beach & Weather Strip */}
