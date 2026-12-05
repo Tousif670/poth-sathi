@@ -17,6 +17,21 @@ class ToolExecutionResult:
     tool_names: list[str] = field(default_factory=list)
 
 
+_VALID_HOTEL_AREAS = {
+    "kolatoli",
+    "sugandha",
+    "laboni",
+    "marine_drive",
+    "inani",
+    "himchari",
+    "kolatoli_town",
+    "dolphin_mor",
+    "jhilongja",
+    "teknaf_road",
+    "ukhia",
+}
+
+
 class ToolExecutor:
     """Dispatches Gemini function-calling tool requests to Services (docs/ai-spec.md §5)."""
 
@@ -49,8 +64,10 @@ class ToolExecutor:
 
             if tc.name == "search_hotels":
                 area = args.get("area")
-                if area not in ("kolatoli", "sugandha", "laboni"):
+                if area not in _VALID_HOTEL_AREAS:
                     area = None
+                category = args.get("category")
+                category_val = str(category) if isinstance(category, str) and category.strip() else None
                 max_price = args.get("max_price_bdt")
                 max_price_val = float(max_price) if isinstance(max_price, (int, float)) else None
                 raw_amenities = args.get("amenities")
@@ -60,10 +77,11 @@ class ToolExecutor:
 
                 res = self._hotels.search_hotels(
                     area=area,  # type: ignore[arg-type]
+                    category=category_val,
                     max_price_bdt=max_price_val,
                     amenities=amenities,
                     lang=lang,
-                    limit=5,
+                    limit=8,
                 )
                 for h in res.items:
                     out.cards.append(
@@ -73,24 +91,34 @@ class ToolExecutor:
                                 "hotel_id": h.hotel_id,
                                 "name": h.name,
                                 "area": h.area,
+                                "category": h.category,
                                 "price_min_bdt": h.price_min_bdt,
                                 "price_max_bdt": h.price_max_bdt,
+                                "distance_to_beach_km": h.distance_to_beach_km,
                                 "amenities": h.amenities,
                                 "rating": h.rating,
+                                "review_count": h.review_count,
                                 "match_score": h.match_score,
                                 "is_verified": h.is_verified,
+                                "is_indicative": h.is_indicative,
                             },
                         )
                     )
                     out.sources.append(
                         ChatSource(
-                            label="Verified hotel data" if h.is_verified else "Sample hotel data",
+                            label="Verified hotel data" if h.is_verified else "Indicative hotel data",
                             source_id=f"hotels/{h.hotel_id}",
                             is_verified=h.is_verified,
                         )
                     )
+                    dist_part = (
+                        f", {h.distance_to_beach_km} km from beach"
+                        if h.distance_to_beach_km is not None
+                        else ""
+                    )
                     out.summary_lines.append(
-                        f"{h.name} ({h.area}): ৳{h.price_min_bdt}–৳{h.price_max_bdt}"
+                        f"{h.name} ({h.area}, {h.category or 'Hotel'}): "
+                        f"৳{h.price_min_bdt}–৳{h.price_max_bdt}, {h.rating}★{dist_part}"
                     )
 
             elif tc.name == "find_nearby":

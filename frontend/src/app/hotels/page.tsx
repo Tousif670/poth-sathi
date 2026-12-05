@@ -1,35 +1,49 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Flag, Hotel, MessageSquarePlus } from "lucide-react";
+import { Flag, Hotel, MessageSquarePlus, Navigation, Star } from "lucide-react";
 import { HotelCard } from "@/components/hotels/HotelCard";
 import { HotelFilters, type HotelFilterState } from "@/components/hotels/HotelFilters";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/context/AuthProvider";
 import { useLocale } from "@/context/LocaleProvider";
 import { apiFetch } from "@/lib/api";
-import { type StaticHotel, loadTier0Json } from "@/lib/staticData";
-import { formatBdt, formatLocaleNumber, pickLocalized } from "@/lib/utils";
+import {
+  DEFAULT_HOTEL_FILTERS,
+  filterAndSortHotels,
+  getAmenityLabel,
+  getAreaLabel,
+  getCategoryLabel,
+} from "@/lib/hotelUtils";
+import { type HotelArea, type StaticHotel, loadTier0Json } from "@/lib/staticData";
+import { type BilingualText, formatBdt, formatLocaleNumber, pickLocalized } from "@/lib/utils";
 
 interface BackendHotelItem {
   hotel_id: string;
   name: string;
-  name_bilingual: { bn: string; en: string };
-  area: "kolatoli" | "sugandha" | "laboni";
+  name_bilingual: BilingualText;
+  area: HotelArea;
+  area_label?: BilingualText | null;
+  category?: string | null;
   description: string | null;
-  description_bilingual: { bn: string; en: string } | null;
+  description_bilingual: BilingualText | null;
   address: string | null;
-  address_bilingual: { bn: string; en: string } | null;
+  address_bilingual: BilingualText | null;
   price_min_bdt: number;
   price_max_bdt: number;
+  price_range?: string | null;
+  budget_friendly?: boolean | null;
+  distance_to_beach_km?: number | null;
+  review_count?: number;
   amenities: string[];
   rating: number;
   phone: string | null;
-  lat: number;
-  lon: number;
+  lat: number | null;
+  lon: number | null;
   image_url: string;
   data_source: string;
   is_verified: boolean;
+  is_indicative?: boolean;
   last_updated: string;
   match_score: number;
 }
@@ -39,44 +53,31 @@ interface BackendHotelResponse {
   total: number;
 }
 
-const DEFAULT_FILTERS: HotelFilterState = {
-  area: "",
-  maxPriceBdt: 6000,
-  amenities: [],
-  sort: "match",
-};
-
-function computeLocalScore(hotel: StaticHotel, filters: HotelFilterState): number {
-  const budgetScore =
-    filters.maxPriceBdt <= 0
-      ? 1.0
-      : hotel.price_min_bdt <= filters.maxPriceBdt
-        ? 1.0 - (filters.maxPriceBdt - hotel.price_min_bdt) / filters.maxPriceBdt
-        : 0.0;
-  const areaScore = !filters.area || hotel.area === filters.area ? 1.0 : 0.0;
-  const amenityScore =
-    filters.amenities.length === 0
-      ? 1.0
-      : filters.amenities.filter((a) => hotel.amenities.includes(a)).length /
-        filters.amenities.length;
-  const ratingScore = hotel.rating > 0 ? Math.min(hotel.rating / 5.0, 1.0) : 0.5;
-  return Number(
-    (budgetScore * 0.3 + areaScore * 0.25 + amenityScore * 0.25 + ratingScore * 0.2).toFixed(3),
-  );
-}
+const PAGE_SIZE = 18;
 
 export default function HotelsPage() {
   const { locale, messages, t } = useLocale();
   const { session } = useAuth();
-  const [filters, setFilters] = useState<HotelFilterState>(DEFAULT_FILTERS);
+  const [filters, setFilters] = useState<HotelFilterState>(DEFAULT_HOTEL_FILTERS);
+  const [visibleCount, setVisibleCount] = useState<number>(PAGE_SIZE);
   const [hotels, setHotels] = useState<StaticHotel[]>([]);
   const [isTier0Fallback, setIsTier0Fallback] = useState(false);
-  const [isLoadingTier0, setIsLoadingTier0] = useState<boolean>(false);
-  const [tier0Error, setTier0Error] = useState<boolean>(false);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [loadError, setLoadError] = useState<boolean>(false);
   const [selectedHotel, setSelectedHotel] = useState<StaticHotel | null>(null);
   const [reviewComment, setReviewComment] = useState("");
   const [reviewRating, setReviewRating] = useState(5);
   const [feedbackNotice, setFeedbackNotice] = useState<string | null>(null);
+
+  const handleFiltersChange = (next: HotelFilterState) => {
+    setFilters(next);
+    setVisibleCount(PAGE_SIZE);
+  };
+
+  const handleResetFilters = () => {
+    setFilters(DEFAULT_HOTEL_FILTERS);
+    setVisibleCount(PAGE_SIZE);
+  };
 
   const handleReportWrongInfo = async (hotel: StaticHotel) => {
     try {
@@ -134,14 +135,8 @@ export default function HotelsPage() {
 
   useEffect(() => {
     const controller = new AbortController();
-    const params = new URLSearchParams();
-    if (filters.area) params.set("area", filters.area);
-    if (filters.maxPriceBdt) params.set("max_price_bdt", String(filters.maxPriceBdt));
-    if (filters.amenities.length > 0) params.set("amenities", filters.amenities.join(","));
-    params.set("sort", filters.sort);
-    params.set("lang", locale);
 
-    apiFetch<BackendHotelResponse>(`/hotels?${params.toString()}`, {
+    apiFetch<BackendHotelResponse>(`/hotels?limit=400&lang=${locale}`, {
       signal: controller.signal,
     })
       .then((res) => {
@@ -151,53 +146,59 @@ export default function HotelsPage() {
           hotel_id: item.hotel_id,
           name: item.name_bilingual,
           area: item.area,
+          area_label: item.area_label ?? undefined,
+          category: item.category ?? undefined,
           description: item.description_bilingual ?? { bn: item.name, en: item.name },
           address: item.address_bilingual ?? { bn: "", en: "" },
           price_min_bdt: item.price_min_bdt,
           price_max_bdt: item.price_max_bdt,
+          price_range: item.price_range ?? undefined,
+          budget_friendly: item.budget_friendly ?? undefined,
+          distance_to_beach_km: item.distance_to_beach_km ?? null,
+          review_count: item.review_count ?? 0,
           amenities: item.amenities,
           rating: item.rating,
-          phone: item.phone ?? "EXAMPLE_PHONE",
-          lat: item.lat,
-          lon: item.lon,
+          phone: item.phone ?? null,
+          lat: item.lat ?? null,
+          lon: item.lon ?? null,
           image_url: item.image_url,
           data_source: item.data_source,
           is_verified: item.is_verified,
+          is_indicative: item.is_indicative ?? !item.is_verified,
           last_updated: item.last_updated,
           match_score: item.match_score,
         }));
         setHotels(mapped);
         setIsTier0Fallback(false);
-        setTier0Error(false);
+        setLoadError(false);
+        setIsLoading(false);
       })
       .catch(async () => {
         if (controller.signal.aborted) return;
-        setIsLoadingTier0(true);
         const staticHotels = await loadTier0Json<StaticHotel>("hotels.json").catch(
           () => [] as StaticHotel[],
         );
         if (controller.signal.aborted) return;
         setHotels(staticHotels);
         setIsTier0Fallback(true);
-        setTier0Error(staticHotels.length === 0);
-        setIsLoadingTier0(false);
+        setLoadError(staticHotels.length === 0);
+        setIsLoading(false);
       });
 
     return () => controller.abort();
-  }, [filters, locale]);
+  }, [locale]);
 
-  const displayedHotels = useMemo(() => {
-    if (!isTier0Fallback) return hotels;
-    return hotels
-      .filter((h) => (!filters.area || h.area === filters.area) && h.price_min_bdt <= filters.maxPriceBdt)
-      .map((h) => ({ ...h, match_score: computeLocalScore(h, filters) }))
-      .sort((a, b) => {
-        if (filters.sort === "price_asc") return a.price_min_bdt - b.price_min_bdt;
-        if (filters.sort === "price_desc") return b.price_min_bdt - a.price_min_bdt;
-        if (filters.sort === "rating") return b.rating - a.rating;
-        return (b.match_score ?? 0) - (a.match_score ?? 0);
-      });
-  }, [hotels, isTier0Fallback, filters]);
+  const displayedHotels = useMemo(
+    () => filterAndSortHotels(hotels, filters),
+    [hotels, filters],
+  );
+
+  const visibleHotels = useMemo(
+    () => displayedHotels.slice(0, visibleCount),
+    [displayedHotels, visibleCount],
+  );
+
+  const hasMore = visibleCount < displayedHotels.length;
 
   return (
     <main className="mx-auto max-w-6xl space-y-6 px-4 py-8" data-feature="hotels">
@@ -216,8 +217,8 @@ export default function HotelsPage() {
             </h1>
             <p className="text-sm text-muted-foreground">
               {t(
-                "এলাকা, বাজেট ও সুবিধার ভিত্তিতে সেরা ম্যাচ স্কোরসহ হোটেল খুঁজুন",
-                "Find verified and sample hotels ranked by area, budget, and amenity match score",
+                "১১টি জোনের ৪০০টি হোটেল থেকে এলাকা, ক্যাটাগরি, বাজেট ও সুবিধার ভিত্তিতে সেরা হোটেল খুঁজুন",
+                "Explore 400 Cox's Bazar hotels across 11 zones ranked by budget, area, rating, and amenities",
               )}
             </p>
           </div>
@@ -232,20 +233,20 @@ export default function HotelsPage() {
 
       <HotelFilters
         filters={filters}
-        onChange={setFilters}
-        onReset={() => setFilters(DEFAULT_FILTERS)}
+        onChange={handleFiltersChange}
+        onReset={handleResetFilters}
       />
 
-      {isLoadingTier0 && (
+      {isLoading && (
         <div
           role="status"
           className="rounded-xl border border-feature-hotels-border bg-feature-hotels-tint/40 p-4 text-sm text-muted-foreground"
         >
-          {t("হোটেল তথ্য লোড হচ্ছে...", "Loading offline hotel snapshot...")}
+          {t("হোটেল তথ্য লোড হচ্ছে...", "Loading Cox's Bazar hotels dataset...")}
         </div>
       )}
 
-      {!isLoadingTier0 && tier0Error && (
+      {!isLoading && loadError && (
         <div
           role="alert"
           className="rounded-xl border border-feature-emergency-border bg-feature-emergency-tint/60 p-4 text-sm text-foreground"
@@ -259,14 +260,23 @@ export default function HotelsPage() {
         </div>
       )}
 
-      <div className="flex items-center justify-between text-xs text-muted-foreground">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
         <span className="inline-flex items-center gap-1.5 rounded-full border border-feature-hotels-border bg-feature-hotels-tint px-3 py-1 font-medium text-feature-hotels dark:text-indigo-300">
-          {t("মোট ফলাফল:", "Showing results:")}{" "}
-          <strong>{formatLocaleNumber(displayedHotels.length, locale)}</strong>
+          {t("দেখানো হচ্ছে:", "Showing:")}{" "}
+          <strong>
+            {formatLocaleNumber(visibleHotels.length, locale)} /{" "}
+            {formatLocaleNumber(displayedHotels.length, locale)}
+          </strong>{" "}
+          {t("টি হোটেল", "hotels")}
+          {displayedHotels.length !== hotels.length && (
+            <span className="opacity-80">
+              ({t("মোট", "of")} {formatLocaleNumber(hotels.length, locale)})
+            </span>
+          )}
         </span>
       </div>
 
-      {displayedHotels.length === 0 ? (
+      {!isLoading && displayedHotels.length === 0 ? (
         <div className="rounded-xl border border-dashed border-feature-hotels-border bg-feature-hotels-tint/30 p-10 text-center space-y-3">
           <p className="font-medium text-foreground">
             {t("এই বাজেট বা ফিল্টারে কোনো হোটেল পাওয়া যায়নি।", "No hotels match the selected filters.")}
@@ -274,18 +284,37 @@ export default function HotelsPage() {
           <Button
             type="button"
             size="sm"
-            onClick={() => setFilters(DEFAULT_FILTERS)}
+            onClick={handleResetFilters}
             className="bg-feature-hotels text-white hover:bg-feature-hotels-hover"
           >
             {t("সব হোটেল দেখুন", "Show All Hotels")}
           </Button>
         </div>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {displayedHotels.map((hotel) => (
-            <HotelCard key={hotel.hotel_id} hotel={hotel} onSelect={setSelectedHotel} />
-          ))}
-        </div>
+        <>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {visibleHotels.map((hotel) => (
+              <HotelCard key={hotel.hotel_id} hotel={hotel} onSelect={setSelectedHotel} />
+            ))}
+          </div>
+
+          {hasMore && (
+            <div className="flex justify-center pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="lg"
+                onClick={() => setVisibleCount((prev) => prev + PAGE_SIZE)}
+                className="border-feature-hotels-border px-8 font-semibold text-feature-hotels hover:bg-feature-hotels hover:text-white dark:text-indigo-300"
+              >
+                {t(
+                  `আরও দেখুন (${formatLocaleNumber(displayedHotels.length - visibleHotels.length, locale)}টি বাকি)`,
+                  `Load More (${displayedHotels.length - visibleHotels.length} remaining)`,
+                )}
+              </Button>
+            </div>
+          )}
+        </>
       )}
 
       {selectedHotel && (
@@ -294,12 +323,19 @@ export default function HotelsPage() {
           aria-modal="true"
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
         >
-          <div className="w-full max-w-lg rounded-2xl border border-feature-hotels-border bg-card p-6 space-y-4 shadow-xl">
+          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-feature-hotels-border bg-card p-6 space-y-4 shadow-xl">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <span className="inline-flex items-center rounded-md border border-feature-hotels-border bg-feature-hotels-tint px-2 py-0.5 text-[11px] font-semibold text-feature-hotels dark:text-indigo-300 mb-1">
-                  {selectedHotel.area.toUpperCase()}
-                </span>
+                <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
+                  <span className="inline-flex items-center rounded-md border border-feature-hotels-border bg-feature-hotels-tint px-2 py-0.5 text-[11px] font-semibold text-feature-hotels dark:text-indigo-300">
+                    {getAreaLabel(selectedHotel.area, locale, selectedHotel.area_label)}
+                  </span>
+                  {selectedHotel.category && (
+                    <span className="inline-flex items-center rounded-md border border-border bg-muted/60 px-2 py-0.5 text-[11px] font-semibold text-foreground">
+                      {getCategoryLabel(selectedHotel.category, locale)}
+                    </span>
+                  )}
+                </div>
                 <h2 className="text-xl font-bold text-foreground">
                   {pickLocalized(selectedHotel.name, locale)}
                 </h2>
@@ -314,7 +350,7 @@ export default function HotelsPage() {
 
             <p className="text-sm text-foreground">{pickLocalized(selectedHotel.description, locale)}</p>
 
-            <div className="rounded-xl border border-feature-hotels-border bg-feature-hotels-tint/60 p-3.5 text-sm space-y-1">
+            <div className="rounded-xl border border-feature-hotels-border bg-feature-hotels-tint/60 p-3.5 text-sm space-y-1.5">
               <p>
                 <strong>{t("ভাড়ার সীমা:", "Tariff Range:")}</strong>{" "}
                 <span className="font-bold text-feature-hotels dark:text-indigo-300">
@@ -322,14 +358,55 @@ export default function HotelsPage() {
                   {formatBdt(selectedHotel.price_max_bdt, locale)}
                 </span>
               </p>
-              <p>
-                <strong>{t("ফোন:", "Phone:")}</strong> {selectedHotel.phone}
-              </p>
+              <div className="flex flex-wrap items-center gap-4 text-xs">
+                <span className="inline-flex items-center gap-1 font-semibold">
+                  <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-500" />
+                  <span>
+                    {formatLocaleNumber(selectedHotel.rating.toFixed(1), locale)}
+                    {selectedHotel.review_count
+                      ? ` (${formatLocaleNumber(selectedHotel.review_count, locale)} ${t("রিভিউ", "reviews")})`
+                      : ""}
+                  </span>
+                </span>
+                {selectedHotel.distance_to_beach_km !== undefined &&
+                  selectedHotel.distance_to_beach_km !== null && (
+                    <span className="inline-flex items-center gap-1 text-muted-foreground">
+                      <Navigation className="h-3.5 w-3.5 text-feature-hotels" />
+                      <span>
+                        {formatLocaleNumber(selectedHotel.distance_to_beach_km.toFixed(1), locale)}{" "}
+                        {t("কিমি সৈকত থেকে", "km from beach")}
+                      </span>
+                    </span>
+                  )}
+              </div>
+              {selectedHotel.phone && selectedHotel.phone !== "EXAMPLE_PHONE" && (
+                <p>
+                  <strong>{t("ফোন:", "Phone:")}</strong> {selectedHotel.phone}
+                </p>
+              )}
               <p className="text-xs text-muted-foreground">
                 {t("তথ্যসূত্র:", "Source:")} {selectedHotel.data_source} •{" "}
                 {t("সর্বশেষ আপডেট:", "Last Updated:")} {selectedHotel.last_updated}
               </p>
             </div>
+
+            {selectedHotel.amenities.length > 0 && (
+              <div className="space-y-1.5">
+                <p className="text-xs font-semibold text-foreground">
+                  {t("উপলব্ধ সুবিধাসমূহ:", "Available Facilities:")}
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {selectedHotel.amenities.map((amenity) => (
+                    <span
+                      key={amenity}
+                      className="rounded-md border border-border bg-muted/60 px-2.5 py-1 text-xs text-foreground"
+                    >
+                      {getAmenityLabel(amenity, locale)}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <div className="space-y-2 border-t border-border pt-3">
               <p className="text-xs font-semibold flex items-center gap-1.5 text-feature-hotels dark:text-indigo-300">

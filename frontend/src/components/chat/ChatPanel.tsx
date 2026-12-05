@@ -184,7 +184,10 @@ export function ChatPanel() {
   const samplePrompts = [
     t("কলাতলী থেকে ইনানী ভাড়া কত?", "What is the fare from Kolatoli to Inani?"),
     t("কক্সবাজারে ২ দিনের ভ্রমণ পরিকল্পনা দাও", "Give me a 2-day Cox's Bazar travel plan"),
-    t("হোটেল সাজেশন দাও", "Suggest hotels in Cox's Bazar"),
+    t(
+      "কলাতলীতে ৩০০০ টাকার মধ্যে সি-ভিউ হোটেল সাজেশন দাও",
+      "Suggest sea-view hotels in Kolatoli under 3000 BDT",
+    ),
     t("সুগন্ধা বিচ কোথায়?", "Where is Sugandha Beach located?"),
   ];
 
@@ -518,6 +521,16 @@ export function ChatPanel() {
                         <span>
                           {String(card.data?.name || card.data?.zone_name || card.data?.origin || "")}
                         </span>
+                        {card.data?.area !== undefined && (
+                          <span className="ml-1.5 text-muted-foreground">
+                            • {String(card.data.area)}
+                          </span>
+                        )}
+                        {card.data?.category !== undefined && Boolean(card.data.category) && (
+                          <span className="ml-1.5 rounded bg-feature-hotels-tint px-1.5 py-0.5 text-[10px] font-semibold text-feature-hotels">
+                            {String(card.data.category)}
+                          </span>
+                        )}
                         {card.data?.address !== undefined && (
                           <span className="ml-1.5 text-muted-foreground">
                             ({String(card.data.address)})
@@ -531,6 +544,17 @@ export function ChatPanel() {
                               : ""}
                           </span>
                         )}
+                        {card.data?.rating !== undefined && (
+                          <span className="ml-2 font-semibold text-amber-600 dark:text-amber-400">
+                            ★ {String(card.data.rating)}
+                          </span>
+                        )}
+                        {card.data?.distance_to_beach_km !== undefined &&
+                          card.data.distance_to_beach_km !== null && (
+                            <span className="ml-2 text-muted-foreground">
+                              ({String(card.data.distance_to_beach_km)} km)
+                            </span>
+                          )}
                         {card.data?.min_fare_bdt !== undefined && (
                           <span className="ml-2 font-semibold text-feature-fares">
                             ৳{String(card.data.min_fare_bdt)}–৳{String(card.data.max_fare_bdt)}

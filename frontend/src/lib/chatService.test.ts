@@ -106,6 +106,78 @@ describe("chatService (Online Gemini AI Primary Engine)", () => {
     expect(serializedBody).toContain("POTHSATHI COX'S BAZAR REFERENCE CONTEXT");
     expect(serializedBody).toContain("Kolatoli More");
     expect(serializedBody).toContain("Inani Beach");
+    expect(serializedBody).not.toContain("MATCHED HOTELS (TOP 8 JSON FROM");
+    expect(serializedBody).toContain("COX'S BAZAR HOTEL DATASET OVERVIEW");
+  });
+
+  it("retrieves top 8 matching hotels from the 400-hotel dataset for hotel queries without dumping all 400", async () => {
+    process.env.NEXT_PUBLIC_GEMINI_API_KEY = "AIzaSyTestDirectGeminiKey123456789";
+    process.env.NEXT_PUBLIC_API_URL = "";
+
+    let geminiRequestPayload: Record<string, unknown> | null = null;
+
+    const mockFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const urlStr = String(input);
+
+      const fileMatch = urlStr.match(/\/static\/([a-z0-9_]+\.json)$/i);
+      if (fileMatch?.[1]) {
+        const filePath = path.join(STATIC_DIR, fileMatch[1]);
+        if (fs.existsSync(filePath)) {
+          return new Response(fs.readFileSync(filePath, "utf-8"), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+      }
+
+      if (urlStr.includes("generativelanguage.googleapis.com")) {
+        geminiRequestPayload = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+        return new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    {
+                      text: "কলাতলী এলাকায় ৩০০০ টাকার মধ্যে সেরা কিছু হোটেল হলো...",
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+
+      return new Response("Not Found", { status: 404 });
+    });
+
+    vi.stubGlobal("fetch", mockFetch);
+
+    const res = await sendChatMessage({
+      message: "কলাতলীতে ৩০০০ টাকার মধ্যে ওয়াইফাই সহ হোটেল সাজেশন দাও",
+      locale: "bn",
+    });
+
+    const systemText = String(
+      (
+        geminiRequestPayload as {
+          systemInstruction?: { parts?: Array<{ text?: string }> };
+        } | null
+      )?.systemInstruction?.parts?.[0]?.text ?? "",
+    );
+
+    expect(systemText).toContain("MATCHED HOTELS (TOP 8 JSON FROM 400-HOTEL DATASET");
+    const idMatches = systemText.match(/"id":\s*"H\d+"/g) ?? [];
+    expect(idMatches.length).toBeLessThanOrEqual(8);
+    expect(idMatches.length).toBeGreaterThan(0);
+
+    expect(res.payload.tool_calls_used).toContain("hotel_rag_400");
+    expect(res.payload.cards.length).toBeGreaterThan(0);
+    expect(res.payload.cards.length).toBeLessThanOrEqual(4);
+    expect(res.payload.cards[0]?.type).toBe("hotel");
+    expect(res.payload.sources[0]?.source_id).toBe("hotels.json");
   });
 
   it("attaches an instant 999 SOS emergency_alert alongside the online Gemini AI response", async () => {

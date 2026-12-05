@@ -24,7 +24,7 @@ def test_seed_loader_and_idempotency():
     kb_count = len(list(db.collection("kb_chunks").stream()))
     beach_count = len(list(db.collection("beach_status").stream()))
 
-    assert hotels_count == 3, f"Expected 3 hotels, got {hotels_count}"
+    assert hotels_count == 400, f"Expected 400 hotels, got {hotels_count}"
     assert places_count == 6, f"Expected 6 places, got {places_count}"
     assert routes_count >= 3, f"Expected >= 3 routes, got {routes_count}"
     assert kb_count == 4, f"Expected 4 kb_chunks, got {kb_count}"
@@ -33,7 +33,7 @@ def test_seed_loader_and_idempotency():
     # Second load: must be idempotent and counts must not change
     load_seeds(allow_remote=False)
 
-    assert len(list(db.collection("hotels").stream())) == 3
+    assert len(list(db.collection("hotels").stream())) == 400
     assert len(list(db.collection("places").stream())) == 6
     assert len(list(db.collection("transport_routes").stream())) == routes_count
     assert len(list(db.collection("kb_chunks").stream())) == 4

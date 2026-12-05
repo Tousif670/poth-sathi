@@ -1,4 +1,5 @@
 import { ApiError } from "./api";
+import { retrieveMatchingHotels } from "./hotelUtils";
 import {
   type EmergencySafetyAlert,
   type OfflineChatCard,
@@ -165,11 +166,13 @@ export function hasClientPromptInjection(text: string): boolean {
   return INJECTION_PATTERNS.some((pattern) => pattern.test(text));
 }
 
-let cachedTier0Context: string | null = null;
+let cachedBaseContext: string | null = null;
+let cachedHotels: StaticHotel[] | null = null;
 let cachedWorkingModelByKey: { key: string; model: string } | null = null;
 
 export function clearTier0GroundingCache(): void {
-  cachedTier0Context = null;
+  cachedBaseContext = null;
+  cachedHotels = null;
   cachedWorkingModelByKey = null;
 }
 
@@ -207,13 +210,23 @@ const DEFAULT_SEED_CONTEXT_FALLBACK = {
   ],
 };
 
-async function buildCoxsBazarSystemContext(): Promise<string> {
-  if (cachedTier0Context) {
-    return cachedTier0Context;
+async function loadCachedHotels(): Promise<StaticHotel[]> {
+  if (cachedHotels && cachedHotels.length > 0) {
+    return cachedHotels;
+  }
+  const hotels = await loadTier0Json<StaticHotel>("hotels.json");
+  if (hotels.length > 0) {
+    cachedHotels = hotels;
+  }
+  return hotels;
+}
+
+async function buildBaseCoxsBazarContext(): Promise<string> {
+  if (cachedBaseContext) {
+    return cachedBaseContext;
   }
 
-  const [hotels, fares, placesPrimary, beachStatus, emergency] = await Promise.all([
-    loadTier0Json<StaticHotel>("hotels.json"),
+  const [fares, placesPrimary, beachStatus, emergency] = await Promise.all([
     loadTier0Json<StaticTransportRoute>("fares.json"),
     loadTier0Json<StaticPlace>("places.json"),
     loadTier0Json<StaticBeachStatus>("beach_status.json"),
@@ -222,14 +235,6 @@ async function buildCoxsBazarSystemContext(): Promise<string> {
 
   const places =
     placesPrimary.length > 0 ? placesPrimary : await loadTier0Json<StaticPlace>("nearby.json");
-
-  const hotelLines =
-    hotels.length > 0
-      ? hotels.map(
-          (h) =>
-            `- ${h.name.en} / ${h.name.bn} (id=${h.hotel_id || h.id}, area=${h.area}): ৳${h.price_min_bdt}–৳${h.price_max_bdt}/night, rating=${h.rating}★, amenities=[${h.amenities.join(", ")}], address="${h.address.en}", verified=${h.is_verified}`,
-        )
-      : DEFAULT_SEED_CONTEXT_FALLBACK.hotels;
 
   const fareLines =
     fares.length > 0
@@ -262,7 +267,7 @@ async function buildCoxsBazarSystemContext(): Promise<string> {
         )
       : DEFAULT_SEED_CONTEXT_FALLBACK.emergency;
 
-  cachedTier0Context = [
+  cachedBaseContext = [
     "=== POTHSATHI COX'S BAZAR REFERENCE CONTEXT ===",
     "KEY ZONES, BEACHES & GEOGRAPHY:",
     "- Kolatoli Beach & Kolatoli More (কলাতলী সৈকত ও মোড়): Southern town gateway & main hotel belt (~21.4172°N, 91.9810°E); ~1.2 km south of Sugandha Point and ~3.5 km south of Laboni Point. Starting hub for Marine Drive transport.",
@@ -270,9 +275,6 @@ async function buildCoxsBazarSystemContext(): Promise<string> {
     "- Laboni Beach & Point (লাবণী সৈকত ও পয়েন্ট): Main town beach point (~21.4350°N, 91.9710°E), ~3.5 km north of Kolatoli More; adjacent to Tourist Police Outpost and beach markets.",
     "- Himchari & Marine Drive (হিমছড়ি ও মেরিন ড্রাইভ): Scenic hill, waterfall, and coastal highway corridor heading south from Kolatoli More towards Inani.",
     "- Inani Beach (ইনানী সৈকত): Famous coral-stone beach ~22.0 km south of Kolatoli More along Marine Drive (accessible via shared tomtom/easy-bike or reserved CNG auto).",
-    "",
-    "HOTELS IN SEED DATASET (hotels.json — sample/indicative when verified=false):",
-    ...hotelLines,
     "",
     "LOCAL TRANSPORT ROUTES & FARES (fares.json — sample/indicative when verified=false):",
     ...fareLines,
@@ -293,7 +295,7 @@ async function buildCoxsBazarSystemContext(): Promise<string> {
     ...emergencyLines,
   ].join("\n");
 
-  return cachedTier0Context;
+  return cachedBaseContext;
 }
 
 function buildSystemInstruction(lang: Locale, groundingData: string): string {
@@ -304,16 +306,18 @@ function buildSystemInstruction(lang: Locale, groundingData: string): string {
           "নির্দেশনা:",
           "১. ব্যবহারকারী যে ভাষায় প্রশ্ন করেছেন ঠিক সেই ভাষায় (বাংলায় প্রশ্ন করলে স্বাভাবিক ও প্রাঞ্জল বাংলায়, ইংরেজিতে প্রশ্ন করলে ইংরেজিতে) উত্তর দাও।",
           "২. কক্সবাজার ভ্রমণ সংক্রান্ত প্রতিটি প্রশ্ন—ভ্রমণ পরিকল্পনা (১–৩ দিনের ট্যুর প্ল্যান/ইটিনারারি), সৈকত ও দর্শনীয় স্থানের অবস্থান (কলাতলী, সুগন্ধা, লাবণী, হিমছড়ি, ইনানী, মেরিন ড্রাইভ), যাতায়াত ও ভাড়া, হোটেল, সৈকত নিরাপত্তা ও পতাকা, স্থানীয় খাবার এবং সাধারণ ভ্রমণ পরামর্শ—স্বাভাবিক কথোপকথনের ভঙ্গিতে সুন্দর ও সুনির্দিষ্টভাবে উত্তর দাও।",
-          "৩. কখনো নিজের মনগড়া হোটেলের নাম, ফোন নম্বর, বা কাল্পনিক ভাড়া তৈরি করো না। নির্দিষ্ট হোটেল, রুট ভাড়া, সৈকত পতাকা ও জরুরি স্থানের জন্য নিচের PothSathi কক্সবাজার রেফারেন্স ডাটা ব্যবহার করো এবং যেসব তথ্যে verified=false বা EXAMPLE আছে সেগুলোকে সংক্ষেপে 'নমুনা/আনুমানিক তথ্য' হিসেবে উল্লেখ করো।",
-          "৪. জীবনরক্ষাকারী জরুরি পরিস্থিতিতে অবিলম্বে জাতীয় জরুরি সেবা ৯৯৯ এ কল করতে বলো। কখনো ব্যবহারকারীর নাম, ফোন নম্বর বা ইমেইল চাইবে না।",
+          "৩. ব্যবহারকারী হোটেল চাইলে নিচের MATCHED HOTELS (TOP 8 JSON) থেকে ব্যবহারকারীর বাজেট, এলাকা ও সুবিধার সাথে সবচেয়ে ভালো মেলে এমন ৩–৪টি হোটেল সুপারিশ করো। প্রতিটি হোটেলের নাম, এলাকা, আনুমানিক ভাড়ার সীমা (৳min - ৳max), সৈকত থেকে দূরত্ব (কিমি), রেটিং এবং মূল সুবিধাসমূহ স্পষ্টভাবে উল্লেখ করো।",
+          "৪. কখনো নিজের মনগড়া হোটেলের নাম, ফোন নম্বর, বা কাল্পনিক ভাড়া তৈরি করো না। নির্দিষ্ট হোটেল, রুট ভাড়া, সৈকত পতাকা ও জরুরি স্থানের জন্য নিচের PothSathi কক্সবাজার রেফারেন্স ডাটা ব্যবহার করো এবং নির্দেশনামূলক/নমুনা তথ্যের ক্ষেত্রে সংক্ষেপে 'নির্দেশনামূলক/আনুমানিক তথ্য' উল্লেখ করো।",
+          "৫. জীবনরক্ষাকারী জরুরি পরিস্থিতিতে অবিলম্বে জাতীয় জরুরি সেবা ৯৯৯ এ কল করতে বলো। কখনো ব্যবহারকারীর নাম, ফোন নম্বর বা ইমেইল চাইবে না।",
         ].join("\n")
       : [
           "You are PothSathi (পথসাথী), an intelligent, warm, real-time AI travel assistant for Cox's Bazar, Bangladesh.",
           "INSTRUCTIONS:",
           "1. Always reply naturally and fluently in the exact language the user writes in (English for English queries, Bengali for Bengali/Banglish queries).",
           "2. Helpfully and conversationally answer every Cox's Bazar travel question—including day-by-day itineraries, beach & landmark locations (Kolatoli, Sugandha, Laboni, Himchari, Inani, Marine Drive), local transport & fares, hotel options, beach safety flags & rip-current tips, local seafood/dining advice, and general travel guidance.",
-          "3. NEVER invent fake hotel names, phone numbers, or fabricated prices. Ground specific hotels, fares, beach flags, and essential places in the PothSathi Cox's Bazar Reference Context below, and note briefly when figures come from sample/indicative records (verified=false / EXAMPLE).",
-          "4. In any life-safety emergency, instruct the user to call National Emergency 999 immediately. Never ask for or repeat personal data (name, email, phone).",
+          "3. When recommending hotels, choose the best 3–4 hotels from the MATCHED HOTELS (TOP 8 JSON) below matching the user's budget, location, and amenities. Clearly state each hotel's name, area, approximate nightly price range (৳min - ৳max), distance to beach (km), rating, and key facilities.",
+          "4. NEVER invent fake hotel names, phone numbers, or fabricated prices. Ground specific hotels, fares, beach flags, and essential places in the PothSathi Cox's Bazar Reference Context below, and note briefly when figures are indicative (is_indicative=true / verified=false).",
+          "5. In any life-safety emergency, instruct the user to call National Emergency 999 immediately. Never ask for or repeat personal data (name, email, phone).",
         ].join("\n");
 
   return `${coreRules}\n\n${groundingData}`;
@@ -372,7 +376,49 @@ async function callDirectGeminiApi(params: {
   sessionId?: string | null;
   emergencyAlert?: EmergencySafetyAlert | null;
 }): Promise<ChatApiPayload> {
-  const groundingData = await buildCoxsBazarSystemContext();
+  const [baseContext, allHotels] = await Promise.all([
+    buildBaseCoxsBazarContext(),
+    loadCachedHotels(),
+  ]);
+
+  const retrieval = retrieveMatchingHotels(
+    allHotels,
+    params.sanitizedMessage,
+    params.history,
+    8,
+  );
+
+  let hotelContextSection: string;
+  if (retrieval.isHotelQuery && retrieval.topHotels.length > 0) {
+    const compactTop8 = retrieval.topHotels.map((h) => ({
+      id: h.hotel_id,
+      name_en: h.name_en,
+      name_bn: h.name_bn,
+      category: h.category,
+      area_en: h.area_en,
+      area_bn: h.area_bn,
+      price_min_bdt: h.price_min_bdt,
+      price_max_bdt: h.price_max_bdt,
+      distance_to_beach_km: h.distance_to_beach_km,
+      rating: h.rating,
+      review_count: h.review_count,
+      amenities: h.amenities,
+      is_indicative: h.is_indicative,
+    }));
+    hotelContextSection = [
+      `MATCHED HOTELS (TOP ${compactTop8.length} JSON FROM ${allHotels.length}-HOTEL DATASET, ${retrieval.totalMatchingPool} candidate matches):`,
+      `Extracted User Constraints: ${JSON.stringify(retrieval.constraints)}`,
+      JSON.stringify(compactTop8, null, 2),
+    ].join("\n");
+  } else {
+    hotelContextSection = [
+      `COX'S BAZAR HOTEL DATASET OVERVIEW (${allHotels.length || 400} indicative hotels across 11 zones):`,
+      "- Zones: Kolatoli, Sugandha Beach, Laboni Beach, Marine Drive Road, Inani Beach, Himchari, Kolatoli Road (Town), Dolphin Mor, Jhilongja, Teknaf Road, Ukhia.",
+      "- Categories: Budget, 2-Star, 3-Star, 4-Star, 5-Star. Ask for a location, budget (BDT), or amenities to get tailored hotel picks.",
+    ].join("\n");
+  }
+
+  const groundingData = `${baseContext}\n\n${hotelContextSection}`;
   const systemInstruction = buildSystemInstruction(params.lang, groundingData);
   const contents = buildGeminiContents(params.history, params.sanitizedMessage);
 
@@ -465,14 +511,46 @@ async function callDirectGeminiApi(params: {
     );
   }
 
+  const cards: ChatCardPayload[] =
+    retrieval.isHotelQuery && retrieval.topHotels.length > 0
+      ? retrieval.topHotels.slice(0, 4).map((h) => ({
+          type: "hotel",
+          data: {
+            hotel_id: h.hotel_id,
+            name: params.lang === "bn" ? h.name_bn : h.name_en,
+            area: params.lang === "bn" ? h.area_bn : h.area_en,
+            category: h.category,
+            price_min_bdt: h.price_min_bdt,
+            price_max_bdt: h.price_max_bdt,
+            distance_to_beach_km: h.distance_to_beach_km,
+            rating: h.rating,
+            review_count: h.review_count,
+          },
+        }))
+      : [];
+
+  const sources: ChatSourcePayload[] =
+    retrieval.isHotelQuery && retrieval.topHotels.length > 0
+      ? [
+          {
+            label:
+              params.lang === "bn"
+                ? "কক্সবাজার ৪০০-হোটেল ডেটাসেট (নির্দেশনামূলক)"
+                : "Cox's Bazar 400-Hotel Dataset (Indicative)",
+            source_id: "hotels.json",
+            is_verified: false,
+          },
+        ]
+      : [];
+
   return {
     answer_text: answerText,
     language: params.lang,
     session_id: params.sessionId ?? null,
-    cards: [],
-    sources: [],
+    cards,
+    sources,
     severity: params.emergencyAlert ? params.emergencyAlert.severity : null,
-    tool_calls_used: [],
+    tool_calls_used: retrieval.isHotelQuery ? ["hotel_rag_400"] : [],
     fallback_used: false,
     safety_triggered: Boolean(params.emergencyAlert),
     is_ai_resting: false,

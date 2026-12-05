@@ -6,22 +6,51 @@ export interface ReferenceMetadata {
   last_updated: string;
 }
 
+export type HotelArea =
+  | "kolatoli"
+  | "sugandha"
+  | "laboni"
+  | "marine_drive"
+  | "inani"
+  | "himchari"
+  | "kolatoli_town"
+  | "dolphin_mor"
+  | "jhilongja"
+  | "teknaf_road"
+  | "ukhia";
+
+export type HotelCategory = "Budget" | "2-Star" | "3-Star" | "4-Star" | "5-Star";
+
 export interface StaticHotel extends ReferenceMetadata {
   id: string;
   hotel_id: string;
   name: BilingualText;
-  area: "kolatoli" | "sugandha" | "laboni";
+  name_en?: string;
+  name_bn?: string;
+  category?: HotelCategory | string;
+  area: HotelArea;
+  area_label?: BilingualText;
+  area_en?: string;
+  area_bn?: string;
   description: BilingualText;
   price_min_bdt: number;
   price_max_bdt: number;
+  price_min?: number;
+  price_max?: number;
+  price_range?: string;
+  budget_friendly?: boolean;
+  distance_to_beach_km?: number | null;
+  total_rooms?: number;
   amenities: string[];
   rating: number;
+  review_count?: number;
   address: BilingualText;
-  phone: string;
-  lat: number;
-  lon: number;
+  phone?: string | null;
+  lat?: number | null;
+  lon?: number | null;
   geohash?: string;
   image_url?: string;
+  is_indicative?: boolean;
   match_score?: number;
 }
 

@@ -9,6 +9,26 @@ from app.repositories.hotel_repository import HotelRepository
 
 HOTELS_CACHE_KEY = "hotels:all"
 
+_AMENITY_ALIASES: dict[str, str] = {
+    "pool": "swimming_pool",
+    "swimming pool": "swimming_pool",
+    "breakfast": "breakfast_included",
+    "breakfast included": "breakfast_included",
+    "seaview": "sea_view",
+    "sea view": "sea_view",
+    "elevator": "lift",
+    "generator": "generator_backup",
+    "generator backup": "generator_backup",
+    "airport pickup": "airport_pickup",
+    "private beach": "private_beach_access",
+    "private beach access": "private_beach_access",
+}
+
+
+def _normalize_amenity(value: str) -> str:
+    cleaned = value.strip().lower().replace("-", "_")
+    return _AMENITY_ALIASES.get(cleaned, cleaned.replace(" ", "_"))
+
 
 class HotelNotFoundError(NotFoundError):
     def __init__(self) -> None:
@@ -50,11 +70,11 @@ def compute_hotel_match_score(
         area_score = 0.0
 
     # 3. Amenity overlap (weight 0.25)
-    clean_requested = [a.strip().lower() for a in (requested_amenities or []) if a.strip()]
+    clean_requested = [_normalize_amenity(a) for a in (requested_amenities or []) if a.strip()]
     if not clean_requested:
         amenity_score = 1.0
     else:
-        hotel_set = {a.strip().lower() for a in hotel.amenities}
+        hotel_set = {_normalize_amenity(a) for a in hotel.amenities}
         matched = sum(1 for req in clean_requested if req in hotel_set)
         amenity_score = matched / len(clean_requested)
 
@@ -133,12 +153,18 @@ class HotelService:
             name=_pick_lang(doc.name, lang) or doc.name.en,
             name_bilingual=doc.name,
             area=doc.area,
+            area_label=doc.area_label,
+            category=doc.category,
             description=_pick_lang(doc.description, lang),
             description_bilingual=doc.description,
             address=_pick_lang(doc.address, lang),
             address_bilingual=doc.address,
             price_min_bdt=doc.price_min_bdt,
             price_max_bdt=doc.price_max_bdt,
+            price_range=doc.price_range,
+            budget_friendly=doc.budget_friendly,
+            distance_to_beach_km=doc.distance_to_beach_km,
+            review_count=doc.review_count,
             amenities=doc.amenities,
             rating=float(doc.rating or 0.0),
             phone=doc.phone,
@@ -147,6 +173,7 @@ class HotelService:
             image_url=doc.image_url,
             data_source=doc.data_source,
             is_verified=doc.is_verified,
+            is_indicative=doc.is_indicative,
             last_updated=doc.last_updated,
             match_score=score,
         )
@@ -154,7 +181,9 @@ class HotelService:
     def search_hotels(
         self,
         area: HotelArea | None = None,
+        category: str | None = None,
         max_price_bdt: float | None = None,
+        min_rating: float | None = None,
         amenities: list[str] | None = None,
         sort: HotelSort = "match",
         lang: Literal["bn", "en"] = "bn",
@@ -163,14 +192,19 @@ class HotelService:
         strict_filter: bool = True,
     ) -> HotelListResponse:
         all_hotels = self._get_all_hotels()
-        clean_amenities = [a.strip().lower() for a in (amenities or []) if a.strip()]
+        clean_amenities = [_normalize_amenity(a) for a in (amenities or []) if a.strip()]
+        clean_category = category.strip().lower() if category and category.strip() else None
 
         items: list[HotelListItem] = []
         for doc in all_hotels:
             if strict_filter:
                 if area is not None and doc.area != area:
                     continue
+                if clean_category and (doc.category or "").strip().lower() != clean_category:
+                    continue
                 if max_price_bdt is not None and float(doc.price_min_bdt) > max_price_bdt:
+                    continue
+                if min_rating is not None and float(doc.rating or 0.0) < min_rating:
                     continue
 
             score = compute_hotel_match_score(
@@ -187,6 +221,13 @@ class HotelService:
             items.sort(key=lambda h: (-float(h.price_min_bdt), -h.match_score))
         elif sort == "rating":
             items.sort(key=lambda h: (-h.rating, -h.match_score))
+        elif sort == "beach_dist":
+            items.sort(
+                key=lambda h: (
+                    h.distance_to_beach_km if h.distance_to_beach_km is not None else 9999.0,
+                    -h.rating,
+                )
+            )
         else:
             items.sort(key=cmp_to_key(_compare_ranked_hotels))
 

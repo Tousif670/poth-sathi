@@ -31,16 +31,26 @@ def _extract_locations(query: str) -> list[str]:
     q = query.lower()
     locs: list[tuple[int, str]] = []
     aliases = [
+        ("kolatoli_town", ["kolatoli road", "কলাতলী রোড"]),
         ("kolatoli", ["kolatoli", "কলাতলী", "কলাতলি"]),
         ("sugandha", ["sugandha", "সুগন্ধা"]),
         ("laboni", ["laboni", "লাবণী", "লাবনী"]),
+        ("marine_drive", ["marine drive", "মেরিন ড্রাইভ"]),
         ("inani", ["inani", "ইনানী", "ইনানি"]),
         ("himchari", ["himchari", "হিমছড়ি", "হিমছড়ি"]),
+        ("dolphin_mor", ["dolphin mor", "dolphin more", "ডলফিন মোড়", "ডলফিন মোড়"]),
+        ("jhilongja", ["jhilongja", "ঝিলংজা"]),
+        ("teknaf_road", ["teknaf", "টেকনাফ"]),
+        ("ukhia", ["ukhia", "উখিয়া", "উখিয়া"]),
     ]
     for canonical, tokens in aliases:
         positions = [q.find(tok) for tok in tokens if q.find(tok) != -1]
         if positions:
-            locs.append((min(positions), canonical))
+            pos = min(positions)
+            # Avoid matching kolatoli if kolatoli_town matched at the same position
+            if canonical == "kolatoli" and any(p == pos and c == "kolatoli_town" for p, c in locs):
+                continue
+            locs.append((pos, canonical))
     locs.sort(key=lambda x: x[0])
     return [loc for _, loc in locs]
 
@@ -199,7 +209,24 @@ class RAGService:
         calls: list[LLMToolCall] = []
 
         locs = _extract_locations(query)
-        primary_zones = [loc for loc in locs if loc in ("kolatoli", "sugandha", "laboni")]
+        primary_zones = [
+            loc
+            for loc in locs
+            if loc
+            in (
+                "kolatoli",
+                "sugandha",
+                "laboni",
+                "marine_drive",
+                "inani",
+                "himchari",
+                "kolatoli_town",
+                "dolphin_mor",
+                "jhilongja",
+                "teknaf_road",
+                "ukhia",
+            )
+        ]
         area: str | None = primary_zones[0] if primary_zones else None
 
         is_fare = any(
@@ -302,9 +329,15 @@ class RAGService:
             if "wifi" in q or "ওয়াইফাই" in q or "ওয়াইফাই" in q:
                 amenities.append("wifi")
             if "pool" in q or "পুল" in q or "সুইমিং" in q:
-                amenities.append("pool")
+                amenities.append("swimming_pool")
             if "ac" in q or "এসি" in q:
                 amenities.append("ac")
+            if "sea view" in q or "seaview" in q or "সি ভিউ" in q or "সি-ভিউ" in q:
+                amenities.append("sea_view")
+            if "breakfast" in q or "নাস্তা" in q or "ব্রেকফাস্ট" in q:
+                amenities.append("breakfast_included")
+            if "parking" in q or "পার্কিং" in q:
+                amenities.append("parking")
             if amenities:
                 args["amenities"] = amenities
             calls.append(LLMToolCall(name="search_hotels", args=args))

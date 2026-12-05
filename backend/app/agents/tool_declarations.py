@@ -12,8 +12,25 @@ TOOL_DECLARATIONS: list[dict[str, Any]] = [
             "properties": {
                 "area": {
                     "type": "STRING",
-                    "enum": ["kolatoli", "sugandha", "laboni"],
-                    "description": "Beach zone area",
+                    "enum": [
+                        "kolatoli",
+                        "sugandha",
+                        "laboni",
+                        "marine_drive",
+                        "inani",
+                        "himchari",
+                        "kolatoli_town",
+                        "dolphin_mor",
+                        "jhilongja",
+                        "teknaf_road",
+                        "ukhia",
+                    ],
+                    "description": "Cox's Bazar hotel area/location zone",
+                },
+                "category": {
+                    "type": "STRING",
+                    "enum": ["Budget", "2-Star", "3-Star", "4-Star", "5-Star"],
+                    "description": "Optional hotel star category",
                 },
                 "max_price_bdt": {
                     "type": "INTEGER",
@@ -22,7 +39,7 @@ TOOL_DECLARATIONS: list[dict[str, Any]] = [
                 "amenities": {
                     "type": "ARRAY",
                     "items": {"type": "STRING"},
-                    "description": "Required amenities such as ['wifi', 'pool', 'ac']",
+                    "description": "Required amenities such as ['wifi', 'ac', 'sea_view', 'swimming_pool', 'breakfast_included', 'parking']",
                 },
             },
         },
