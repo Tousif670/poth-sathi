@@ -225,93 +225,63 @@ export default function DashboardPage() {
   const quickActions = [
     {
       href: "/chat",
-      title: t("এআই ভ্রমণ সহকারী", "AI Travel Assistant"),
-      badge: t("এআই চ্যাট", "AI Chat"),
+      title: messages.nav.chat,
       desc: t(
-        "বাংলা বা ইংরেজিতে প্রশ্ন করুন — রুল ইঞ্জিন, ফাংশন টুলস ও RAG ভিত্তিক উত্তর",
-        "Ask questions in Bengali or English — grounded in rules, tools & RAG",
+        "ভ্রমণ, হোটেল বা জরুরি যেকোনো প্রশ্ন বাংলা বা ইংরেজিতে করুন।",
+        "Ask anything about Cox's Bazar in Bengali or English.",
       ),
       icon: MessageSquare,
-      iconBg: "bg-feature-chat text-white",
-      cardBorder: "border-feature-chat-border hover:border-feature-chat",
-      badgeStyle:
-        "bg-feature-chat-tint text-feature-chat border-feature-chat-border dark:text-violet-300",
-      accentText: "text-feature-chat dark:text-violet-300",
+      iconClass: "bg-feature-chat-tint text-feature-chat dark:text-violet-300",
     },
     {
       href: "/hotels",
       title: messages.nav.hotels,
-      badge: t("হোটেল গাইড", "Hotels Guide"),
       desc: t(
-        "কলাতলী, সুগন্ধা ও লাবণীর যাচাইকৃত হোটেল, বাজেট ফিল্টার ও রেকমেন্ডার",
-        "Browse verified hotels by area, max budget & amenity recommender",
+        "কলাতলী, সুগন্ধা ও লাবণীর পছন্দের হোটেল বাজেট অনুযায়ী খুঁজুন।",
+        "Find trusted hotels near Kolatoli, Sugandha, and Laboni by budget.",
       ),
       icon: Hotel,
-      iconBg: "bg-feature-hotels text-white",
-      cardBorder: "border-feature-hotels-border hover:border-feature-hotels",
-      badgeStyle:
-        "bg-feature-hotels-tint text-feature-hotels border-feature-hotels-border dark:text-indigo-300",
-      accentText: "text-feature-hotels dark:text-indigo-300",
+      iconClass: "bg-feature-hotels-tint text-feature-hotels dark:text-indigo-300",
     },
     {
       href: "/nearby",
       title: messages.nav.nearby,
-      badge: t("কাছাকাছি স্থান", "Nearby Places"),
       desc: t(
-        "হাসপাতাল, ফার্মেসি, পুলিশ, মসজিদ ও এটিএম — ওপেনস্ট্রিটম্যাপে দেখুন",
-        "Hospitals, pharmacies, police, mosques & ATMs on OpenStreetMap",
+        "মানচিত্রে কাছাকাছি হাসপাতাল, ফার্মেসি, পুলিশ, মসজিদ ও এটিএম দেখুন।",
+        "Locate nearby hospitals, pharmacies, police, mosques, and ATMs.",
       ),
       icon: MapPin,
-      iconBg: "bg-feature-nearby text-white",
-      cardBorder: "border-feature-nearby-border hover:border-feature-nearby",
-      badgeStyle:
-        "bg-feature-nearby-tint text-feature-nearby border-feature-nearby-border dark:text-emerald-300",
-      accentText: "text-feature-nearby dark:text-emerald-300",
+      iconClass: "bg-feature-nearby-tint text-feature-nearby dark:text-emerald-300",
     },
     {
       href: "/fares",
       title: messages.nav.fares,
-      badge: t("ভাড়া ও ক্যালকুলেটর", "Transport Fares"),
       desc: t(
-        "সিএনজি, টমটম ও রিকশার ন্যায্য ভাড়ার তালিকা এবং কাস্টম রুট ক্যালকুলেটর",
-        "CNG, Tomtom & Rickshaw verified fare ranges and route calculator",
+        "সিএনজি, টমটম ও রিকশার ন্যায্য ভাড়া সহজে হিসাব করুন।",
+        "Check fair CNG, Tomtom, and rickshaw fares for local routes.",
       ),
       icon: TrainFront,
-      iconBg: "bg-feature-fares text-white",
-      cardBorder: "border-feature-fares-border hover:border-feature-fares",
-      badgeStyle:
-        "bg-feature-fares-tint text-feature-fares border-feature-fares-border dark:text-amber-300",
-      accentText: "text-feature-fares dark:text-amber-300",
+      iconClass: "bg-feature-fares-tint text-feature-fares dark:text-amber-300",
     },
     {
       href: "/safety",
       title: messages.nav.safety,
-      badge: t("সৈকত নিরাপত্তা", "Beach Safety"),
       desc: t(
-        "কলাতলী, সুগন্ধা ও লাবণী সৈকতের লাইভ পতাকা ও জোয়ার-ভাটার সতর্কতা",
-        "Live beach flag status & swimming safety advisories across 3 zones",
+        "নামার আগে সৈকতের লাইভ পতাকা ও সাঁতারের সতর্কতা জানুন।",
+        "Check live beach flags and swimming advisories before entering the sea.",
       ),
       icon: ShieldAlert,
-      iconBg: "bg-feature-safety text-white",
-      cardBorder: "border-feature-safety-border hover:border-feature-safety",
-      badgeStyle:
-        "bg-feature-safety-tint text-feature-safety border-feature-safety-border dark:text-sky-300",
-      accentText: "text-feature-safety dark:text-sky-300",
+      iconClass: "bg-feature-safety-tint text-feature-safety dark:text-sky-300",
     },
     {
       href: "/emergency",
       title: messages.nav.emergency,
-      badge: t("জরুরি SOS", "Emergency 999"),
       desc: t(
-        "জাতীয় জরুরি সেবা ৯৯৯, ফায়ার সার্ভিস ও ট্যুরিস্ট পুলিশের ওয়ান-ট্যাপ কল",
-        "One-tap call & WhatsApp SOS for National Emergency 999 & Tourist Police",
+        "জরুরি প্রয়োজনে ৯৯৯ ও ট্যুরিস্ট পুলিশে এক ট্যাপে কল করুন।",
+        "Call 999 or Tourist Police in one tap whenever you need help.",
       ),
       icon: PhoneCall,
-      iconBg: "bg-feature-emergency text-white",
-      cardBorder: "border-feature-emergency-border hover:border-feature-emergency",
-      badgeStyle:
-        "bg-feature-emergency-tint text-feature-emergency border-feature-emergency-border dark:text-red-300",
-      accentText: "text-feature-emergency dark:text-red-300",
+      iconClass: "bg-feature-emergency-tint text-feature-emergency dark:text-red-300",
     },
   ];
 
@@ -371,16 +341,16 @@ export default function DashboardPage() {
         </div>
       </section>
 
-      {/* Feature-Coded Dashboard Cards (All 6 Main App Features) */}
+      {/* Unified Minimal Module Cards (All 6 Main App Features) */}
       <section className="space-y-4">
         <div>
           <h2 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl">
-            {t("মূল অ্যাপ্লিকেশন মডিউলসমূহ", "Main Application Modules")}
+            {t("ভ্রমণ সেবাসমূহ", "Explore Services")}
           </h2>
           <p className="text-sm text-muted-foreground">
             {t(
-              "যেকোনো কার্ডে ক্লিক করে সরাসরি সংশ্লিষ্ট সেবায় প্রবেশ করুন",
-              "Select any module below to explore verified Cox's Bazar travel data",
+              "কক্সবাজার ভ্রমণের প্রয়োজনীয় সব তথ্য এক জায়গায়",
+              "Everything you need for a safe, effortless trip to Cox's Bazar",
             )}
           </p>
         </div>
@@ -389,31 +359,29 @@ export default function DashboardPage() {
           {quickActions.map((item) => {
             const Icon = item.icon;
             return (
-              <Link key={item.href} href={item.href} className="group block">
-                <Card
-                  className={`h-full border transition-all duration-200 group-hover:-translate-y-0.5 group-hover:shadow-md ${item.cardBorder}`}
-                >
+              <Link
+                key={item.href}
+                href={item.href}
+                className="group block h-full focus:outline-none"
+              >
+                <Card className="h-full bg-card border border-border/70 hover:border-primary/40 hover:shadow-md group-focus-visible:border-primary/40 group-focus-visible:ring-2 group-focus-visible:ring-primary/20 transition-all duration-200">
                   <CardHeader className="space-y-3">
                     <div className="flex items-center justify-between">
                       <div
-                        className={`flex h-11 w-11 items-center justify-center rounded-xl shadow-xs ${item.iconBg}`}
+                        className={`flex h-10 w-10 items-center justify-center rounded-lg ${item.iconClass}`}
                       >
-                        <Icon className="h-5 w-5" />
+                        <Icon className="h-5 w-5" aria-hidden="true" />
                       </div>
-                      <span
-                        className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${item.badgeStyle}`}
-                      >
-                        {item.badge}
-                      </span>
+                      <ArrowRight
+                        className="h-4 w-4 text-muted-foreground/60 transition-all duration-200 group-hover:translate-x-0.5 group-hover:text-foreground"
+                        aria-hidden="true"
+                      />
                     </div>
                     <div className="space-y-1">
-                      <CardTitle className="flex items-center justify-between text-base font-bold">
-                        <span>{item.title}</span>
-                        <ArrowRight
-                          className={`h-4 w-4 transition-transform group-hover:translate-x-1 ${item.accentText}`}
-                        />
+                      <CardTitle className="text-base font-semibold tracking-tight text-foreground">
+                        {item.title}
                       </CardTitle>
-                      <CardDescription className="text-xs leading-relaxed">
+                      <CardDescription className="text-xs leading-relaxed text-muted-foreground">
                         {item.desc}
                       </CardDescription>
                     </div>
@@ -434,8 +402,8 @@ export default function DashboardPage() {
                 <ShieldAlert className="h-5 w-5" />
                 <span>
                   {t(
-                    "সৈকত নিরাপত্তা সংক্ষেপ (Tier 0)",
-                    "Beach Status Snapshot (Tier 0)",
+                    "সৈকত নিরাপত্তা সংক্ষেপ",
+                    "Beach Status Snapshot",
                   )}
                 </span>
               </CardTitle>
@@ -539,8 +507,8 @@ export default function DashboardPage() {
               </CardTitle>
               <span className="inline-flex items-center rounded-full border border-feature-home-border bg-card px-2.5 py-0.5 text-[11px] font-semibold text-feature-home dark:text-teal-300">
                 {weatherTide.isLiveWeather
-                  ? t("লাইভ আবহাওয়া + Tier 0 জোয়ার", "Live Weather + Tier 0 Tide")
-                  : t("নির্দেশক (Tier 0)", "Indicative (Tier 0)")}
+                  ? t("লাইভ আবহাওয়া ও জোয়ার", "Live Weather & Tide")
+                  : t("নির্দেশনামূলক", "Indicative")}
               </span>
             </div>
             <CardDescription>
