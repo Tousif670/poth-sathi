@@ -5,7 +5,6 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import {
   AlertTriangle,
   Bot,
-  CheckCircle2,
   KeyRound,
   PhoneCall,
   Send,
@@ -566,22 +565,6 @@ export function ChatPanel() {
                           </span>
                         )}
                       </div>
-                    ))}
-                  </div>
-                )}
-
-                {msg.meta && Array.isArray(msg.meta.sources) && msg.meta.sources.length > 0 && (
-                  <div className="mt-2.5 flex flex-wrap gap-1.5 border-t border-feature-chat-border/50 pt-2">
-                    {msg.meta.sources.map((src, sIdx) => (
-                      <span
-                        key={`${src.source_id}-${sIdx}`}
-                        className="inline-flex items-center gap-1 rounded-full border border-border bg-card px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground shadow-2xs"
-                      >
-                        <CheckCircle2 className="h-3 w-3 text-feature-nearby" />
-                        <span>
-                          {src.label} ({src.source_id})
-                        </span>
-                      </span>
                     ))}
                   </div>
                 )}
