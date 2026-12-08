@@ -31,6 +31,7 @@ import {
   checkBackendHealth,
   checkEmergencySafety,
   detectQueryLanguage,
+  formatAssistantMessage,
   getConfiguredBackendUrl,
   getStoredGeminiApiKey,
   resolveClientGeminiApiKey,
@@ -505,7 +506,9 @@ export function ChatPanel() {
                   )}
                 </div>
 
-                <p className="whitespace-pre-line">{msg.text}</p>
+                <p className="whitespace-pre-line leading-relaxed">
+                  {msg.role === "assistant" ? formatAssistantMessage(msg.text) : msg.text}
+                </p>
 
                 {msg.meta && Array.isArray(msg.meta.cards) && msg.meta.cards.length > 0 && (
                   <div className="mt-3 grid gap-2">

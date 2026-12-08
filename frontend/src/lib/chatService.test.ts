@@ -6,6 +6,7 @@ import {
   GEMINI_REQUEST_TIMEOUT_MS,
   MissingGeminiKeyError,
   clearTier0GroundingCache,
+  formatAssistantMessage,
   sendChatMessage,
   stripClientPii,
 } from "./chatService";
@@ -364,5 +365,107 @@ describe("chatService (Online Gemini AI Primary Engine)", () => {
         400,
       ),
     );
+  });
+
+  it("strips raw markdown markers and converts leading * bullets to clean bullets idempotently", () => {
+    const raw = [
+      "### সুগন্ধা বিচের কাছে সেরা হোটেল",
+      "",
+      "## উল্লেখযোগ্য তালিকা",
+      "* **EXAMPLE Hotel 001** — ৳2000–৳4000, রেটিং 4.5★",
+      "  * *সৈকতের কাছে* (`Sugandha`)",
+      "* __EXAMPLE Hotel 002__ — পরিষ্কার রুম।",
+      "",
+      "1. প্রথম পছন্দ",
+      "- সাধারণ ড্যাশ তালিকা",
+      "***বিশেষ দ্রষ্টব্য***: নির্দেশনামূলক তথ্য।",
+    ].join("\n");
+
+    const cleaned = formatAssistantMessage(raw);
+    expect(cleaned).not.toContain("**");
+    expect(cleaned).not.toContain("###");
+    expect(cleaned).not.toContain("## ");
+    expect(cleaned).not.toContain("`");
+    expect(cleaned).not.toContain("__");
+    expect(cleaned).not.toMatch(/^\s*\*\s+/m);
+    expect(cleaned).toContain("সুগন্ধা বিচের কাছে সেরা হোটেল");
+    expect(cleaned).toContain("• EXAMPLE Hotel 001 — ৳2000–৳4000, রেটিং 4.5★");
+    expect(cleaned).toContain("  • সৈকতের কাছে (Sugandha)");
+    expect(cleaned).toContain("• EXAMPLE Hotel 002 — পরিষ্কার রুম।");
+    expect(cleaned).toContain("1. প্রথম পছন্দ");
+    expect(cleaned).toContain("- সাধারণ ড্যাশ তালিকা");
+    expect(cleaned).toContain("বিশেষ দ্রষ্টব্য: নির্দেশনামূলক তথ্য।");
+    expect(formatAssistantMessage(cleaned)).toBe(cleaned);
+  });
+
+  it("instructs Gemini to avoid markdown syntax and strips raw ** from Sugandha hotel replies", async () => {
+    process.env.NEXT_PUBLIC_GEMINI_API_KEY = "AIzaSyTestDirectGeminiKey123456789";
+    process.env.NEXT_PUBLIC_API_URL = "";
+
+    let geminiRequestPayload: Record<string, unknown> | null = null;
+
+    const mockFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const urlStr = String(input);
+
+      const fileMatch = urlStr.match(/\/static\/([a-z0-9_]+\.json)$/i);
+      if (fileMatch?.[1]) {
+        const filePath = path.join(STATIC_DIR, fileMatch[1]);
+        if (fs.existsSync(filePath)) {
+          return new Response(fs.readFileSync(filePath, "utf-8"), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+      }
+
+      if (urlStr.includes("generativelanguage.googleapis.com")) {
+        geminiRequestPayload = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+        return new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    {
+                      text: "### সুগন্ধা বিচের কাছে সেরা হোটেল\n\n* **EXAMPLE Hotel 001** — ৳২০০০–৳৪০০০\n* **EXAMPLE Hotel 002** — *সৈকতের কাছে*",
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+
+      return new Response("Not Found", { status: 404 });
+    });
+
+    vi.stubGlobal("fetch", mockFetch);
+
+    const res = await sendChatMessage({
+      message: "সুগন্ধা বিচের কাছে ভালো হোটেল দেখাও",
+      locale: "bn",
+    });
+
+    const systemText = String(
+      (
+        geminiRequestPayload as {
+          systemInstruction?: { parts?: Array<{ text?: string }> };
+        } | null
+      )?.systemInstruction?.parts?.[0]?.text ?? "",
+    );
+
+    expect(systemText).toContain("Write in clean, plain conversational text");
+    expect(systemText).toContain("**");
+    expect(systemText).toContain("###");
+    expect(systemText.length).toBeLessThan(2500);
+
+    expect(res.payload.answer_text).not.toContain("**");
+    expect(res.payload.answer_text).not.toContain("###");
+    expect(res.payload.answer_text).not.toMatch(/^\s*\*\s+/m);
+    expect(res.payload.answer_text).toContain("সুগন্ধা বিচের কাছে সেরা হোটেল");
+    expect(res.payload.answer_text).toContain("• EXAMPLE Hotel 001 — ৳২০০০–৳৪০০০");
+    expect(res.payload.answer_text).toContain("• EXAMPLE Hotel 002 — সৈকতের কাছে");
   });
 });

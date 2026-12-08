@@ -165,6 +165,24 @@ export function stripClientPii(text: string): string {
   return text.replace(EMAIL_REGEX, "[REDACTED_EMAIL]").replace(PHONE_REGEX, "[REDACTED_PHONE]");
 }
 
+/**
+ * Strips raw markdown formatting markers (`**`, `###`, inline `*...*`, etc.)
+ * and converts leading `* ` bullets into clean `• ` bullets for readable chat bubbles.
+ */
+export function formatAssistantMessage(text: string): string {
+  if (!text) return "";
+  return text
+    .replace(/\r\n/g, "\n")
+    .replace(/^(\s*)\*\s+/gm, "$1• ")
+    .replace(/^\s*#{1,6}\s+/gm, "")
+    .replace(/\*{2,}/g, "")
+    .replace(/(^|[\s(])\*([^*\n]+?)\*(?=$|[\s.,!?:;)\u0964])/gm, "$1$2")
+    .replace(/__([^_\n]+)__/g, "$1")
+    .replace(/`([^`\n]+)`/g, "$1")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 export function hasClientPromptInjection(text: string): boolean {
   return INJECTION_PATTERNS.some((pattern) => pattern.test(text));
 }
@@ -312,6 +330,7 @@ function buildSystemInstruction(lang: Locale, groundingData: string): string {
           "৩. হোটেল চাইলে নিচের MATCHED HOTELS (TOP 5) থেকে বাজেট ও এলাকার সাথে মেলে এমন সেরা ৩–৫টি হোটেল (নাম, এলাকা, ৳ভাড়া, সৈকত থেকে দূরত্ব, রেটিং ও সুবিধা) সুপারিশ করো এবং 'নির্দেশনামূলক তথ্য' উল্লেখ করো।",
           "৪. মনগড়া হোটেল, ফোন নম্বর বা কাল্পনিক ভাড়া তৈরি করো না।",
           "৫. জরুরি বিপদে ৯৯৯ কল করতে বলো; ব্যক্তিগত তথ্য চাইবে না।",
+          "৬. সহজ ও পরিষ্কার সাধারণ ভাষায় উত্তর দাও। কোনো অ্যাস্টেরিস্ক (** বা *), মার্কডাউন হেডিং (###) বা র-মার্কডাউন ব্যবহার করো না। পড়ার সুবিধার জন্য সাধারণ লাইন ব্রেক, নম্বর তালিকা (১., ২., ৩.) বা ড্যাশ (-) ব্যবহার করো। Write in clean, plain conversational text. Do NOT use asterisks (** or *), markdown headings (###), or raw markdown syntax. Use simple line breaks, numbered lists (1., 2., 3.), or clean dashes (-) for readability.",
         ].join("\n")
       : [
           "You are PothSathi (পথসাথী), a warm, fast AI travel assistant for Cox's Bazar, Bangladesh.",
@@ -321,6 +340,7 @@ function buildSystemInstruction(lang: Locale, groundingData: string): string {
           "3. For hotel requests, recommend the best 3–5 matching hotels from MATCHED HOTELS (TOP 5) below with name, area, nightly range (৳min–৳max), beach distance, rating, and key amenities, noting data is indicative.",
           "4. NEVER invent hotel names, phone numbers, or prices.",
           "5. In emergencies, instruct calling 999 immediately. Never ask for personal data.",
+          "6. Write in clean, plain conversational text. Do NOT use asterisks (** or *), markdown headings (###), or raw markdown syntax. Use simple line breaks, numbered lists (1., 2., 3.), or clean dashes (-) for readability.",
         ].join("\n");
 
   return `${coreRules}\n\n${groundingData}`;
@@ -556,7 +576,7 @@ async function callDirectGeminiApi(params: {
       : [];
 
   return {
-    answer_text: answerText,
+    answer_text: formatAssistantMessage(answerText),
     language: params.lang,
     session_id: params.sessionId ?? null,
     cards,
@@ -709,7 +729,7 @@ export async function sendChatMessage(
         const backendPayload: ChatApiPayload = {
           answer_text:
             typeof rawData.answer_text === "string" && rawData.answer_text.trim()
-              ? rawData.answer_text
+              ? formatAssistantMessage(rawData.answer_text)
               : "",
           language: rawData.language === "en" || rawData.language === "bn" ? rawData.language : lang,
           session_id: rawData.session_id ?? null,

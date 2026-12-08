@@ -51,7 +51,10 @@ SYSTEM_PROMPT_EN = (
     "or where a beach/landmark is, explain Cox's Bazar's key beach zones, landmarks, "
     "and distances clearly instead of listing unrelated safety or food tips.\n"
     "5. For emergencies, direct the user to call 999 (National Emergency) immediately.\n"
-    "6. Never ask for or mention the user's name, email, or phone number."
+    "6. Never ask for or mention the user's name, email, or phone number.\n"
+    "7. Write in clean, plain conversational text. Do NOT use asterisks (** or *), "
+    "markdown headings (###), or raw markdown syntax. Use simple line breaks, "
+    "numbered lists (1., 2., 3.), or clean dashes (-) for readability."
 )
 
 SYSTEM_PROMPT_BN = (
@@ -75,7 +78,10 @@ SYSTEM_PROMPT_BN = (
     "৪. ব্যবহারকারীর নির্দিষ্ট প্রশ্নের প্রাসঙ্গিক ও স্বাভাবিক উত্তর দাও (যেমন লোকেশন বা ভ্রমণ "
     "পরিকল্পনা জানতে চাইলে সুনির্দিষ্ট জোন, দূরত্ব ও পরিকল্পনা জানাও)।\n"
     "৫. জরুরি অবস্থায় অবিলম্বে ৯৯৯ (জাতীয় জরুরি সেবা) এ কল করতে বলো।\n"
-    "৬. ব্যবহারকারীর নাম, ইমেইল বা ফোন নম্বর কখনো জিজ্ঞেস করো না।"
+    "৬. ব্যবহারকারীর নাম, ইমেইল বা ফোন নম্বর কখনো জিজ্ঞেস করো না।\n"
+    "৭. সহজ ও পরিষ্কার সাধারণ ভাষায় উত্তর দাও। কোনো অ্যাস্টেরিস্ক (** বা *), মার্কডাউন হেডিং "
+    "(###) বা র-মার্কডাউন ব্যবহার করো না। পড়ার সুবিধার জন্য সাধারণ লাইন ব্রেক, নম্বর তালিকা "
+    "(১., ২., ৩.) বা ড্যাশ (-) ব্যবহার করো।"
 )
 
 AI_REST_MESSAGE_BN = "আমাদের AI সহকারী এখন বিশ্রামে আছে। নিচের তথ্যগুলো দেখুন।"
