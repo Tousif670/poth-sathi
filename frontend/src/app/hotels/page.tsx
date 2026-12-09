@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { Flag, Hotel, MessageSquarePlus, Navigation, Star } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Flag, Hotel, MessageSquarePlus, Navigation, Search, Star } from "lucide-react";
 import { HotelCard } from "@/components/hotels/HotelCard";
 import { HotelFilters, type HotelFilterState } from "@/components/hotels/HotelFilters";
 import { Button } from "@/components/ui/button";
@@ -58,8 +58,11 @@ const PAGE_SIZE = 18;
 export default function HotelsPage() {
   const { locale, messages, t } = useLocale();
   const { session } = useAuth();
-  const [filters, setFilters] = useState<HotelFilterState>(DEFAULT_HOTEL_FILTERS);
+  const [draftFilters, setDraftFilters] = useState<HotelFilterState>(DEFAULT_HOTEL_FILTERS);
+  const [appliedFilters, setAppliedFilters] = useState<HotelFilterState>(DEFAULT_HOTEL_FILTERS);
+  const [hasSearched, setHasSearched] = useState<boolean>(false);
   const [visibleCount, setVisibleCount] = useState<number>(PAGE_SIZE);
+  const resultsRef = useRef<HTMLElement | null>(null);
   const [hotels, setHotels] = useState<StaticHotel[]>([]);
   const [isTier0Fallback, setIsTier0Fallback] = useState(false);
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -70,13 +73,30 @@ export default function HotelsPage() {
   const [feedbackNotice, setFeedbackNotice] = useState<string | null>(null);
 
   const handleFiltersChange = (next: HotelFilterState) => {
-    setFilters(next);
+    setDraftFilters(next);
+  };
+
+  const handleSearch = () => {
+    setAppliedFilters({ ...draftFilters, amenities: [...draftFilters.amenities] });
     setVisibleCount(PAGE_SIZE);
+    setHasSearched(true);
+    requestAnimationFrame(() => {
+      resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
   };
 
   const handleResetFilters = () => {
-    setFilters(DEFAULT_HOTEL_FILTERS);
+    setDraftFilters(DEFAULT_HOTEL_FILTERS);
+    setAppliedFilters(DEFAULT_HOTEL_FILTERS);
     setVisibleCount(PAGE_SIZE);
+    setHasSearched(false);
+  };
+
+  const handleShowAllHotels = () => {
+    setDraftFilters(DEFAULT_HOTEL_FILTERS);
+    setAppliedFilters(DEFAULT_HOTEL_FILTERS);
+    setVisibleCount(PAGE_SIZE);
+    setHasSearched(true);
   };
 
   const handleReportWrongInfo = async (hotel: StaticHotel) => {
@@ -189,8 +209,8 @@ export default function HotelsPage() {
   }, [locale]);
 
   const displayedHotels = useMemo(
-    () => filterAndSortHotels(hotels, filters),
-    [hotels, filters],
+    () => (hasSearched ? filterAndSortHotels(hotels, appliedFilters) : []),
+    [hasSearched, hotels, appliedFilters],
   );
 
   const visibleHotels = useMemo(
@@ -232,90 +252,120 @@ export default function HotelsPage() {
       </section>
 
       <HotelFilters
-        filters={filters}
+        filters={draftFilters}
         onChange={handleFiltersChange}
+        onSearch={handleSearch}
         onReset={handleResetFilters}
       />
 
-      {isLoading && (
-        <div
-          role="status"
-          className="rounded-xl border border-feature-hotels-border bg-feature-hotels-tint/40 p-4 text-sm text-muted-foreground"
-        >
-          {t("হোটেল তথ্য লোড হচ্ছে...", "Loading Cox's Bazar hotels dataset...")}
-        </div>
-      )}
-
-      {!isLoading && loadError && (
-        <div
-          role="alert"
-          className="rounded-xl border border-feature-emergency-border bg-feature-emergency-tint/60 p-4 text-sm text-foreground"
-        >
-          <p className="font-semibold text-feature-emergency dark:text-red-300">
-            {t(
-              "তথ্য লোড করা সম্ভব হয়নি, জরুরি প্রয়োজনে সরাসরি ৯৯৯-এ কল করুন",
-              "Could not load offline snapshot; call 999 directly in an emergency",
-            )}
-          </p>
-        </div>
-      )}
-
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-feature-hotels-border bg-feature-hotels-tint px-3 py-1 font-medium text-feature-hotels dark:text-indigo-300">
-          {t("দেখানো হচ্ছে:", "Showing:")}{" "}
-          <strong>
-            {formatLocaleNumber(visibleHotels.length, locale)} /{" "}
-            {formatLocaleNumber(displayedHotels.length, locale)}
-          </strong>{" "}
-          {t("টি হোটেল", "hotels")}
-          {displayedHotels.length !== hotels.length && (
-            <span className="opacity-80">
-              ({t("মোট", "of")} {formatLocaleNumber(hotels.length, locale)})
-            </span>
-          )}
-        </span>
-      </div>
-
-      {!isLoading && displayedHotels.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-feature-hotels-border bg-feature-hotels-tint/30 p-10 text-center space-y-3">
-          <p className="font-medium text-foreground">
-            {t("এই বাজেট বা ফিল্টারে কোনো হোটেল পাওয়া যায়নি।", "No hotels match the selected filters.")}
-          </p>
-          <Button
-            type="button"
-            size="sm"
-            onClick={handleResetFilters}
-            className="bg-feature-hotels text-white hover:bg-feature-hotels-hover"
-          >
-            {t("সব হোটেল দেখুন", "Show All Hotels")}
-          </Button>
-        </div>
-      ) : (
-        <>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {visibleHotels.map((hotel) => (
-              <HotelCard key={hotel.hotel_id} hotel={hotel} onSelect={setSelectedHotel} />
-            ))}
-          </div>
-
-          {hasMore && (
-            <div className="flex justify-center pt-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="lg"
-                onClick={() => setVisibleCount((prev) => prev + PAGE_SIZE)}
-                className="border-feature-hotels-border px-8 font-semibold text-feature-hotels hover:bg-feature-hotels hover:text-white dark:text-indigo-300"
-              >
-                {t(
-                  `আরও দেখুন (${formatLocaleNumber(displayedHotels.length - visibleHotels.length, locale)}টি বাকি)`,
-                  `Load More (${displayedHotels.length - visibleHotels.length} remaining)`,
-                )}
-              </Button>
+      <section ref={resultsRef} className="space-y-4 scroll-mt-6" aria-live="polite">
+        {!hasSearched ? (
+          <div className="rounded-2xl border border-dashed border-feature-hotels-border bg-feature-hotels-tint/35 px-6 py-12 text-center shadow-2xs">
+            <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-feature-hotels-border bg-feature-hotels-tint text-feature-hotels dark:text-indigo-300">
+              <Search className="h-6 w-6" />
             </div>
-          )}
-        </>
-      )}
+            <h2 className="text-lg font-bold text-foreground">
+              {t("পছন্দের হোটেল খুঁজতে ফিল্টার নির্বাচন করুন", "Find Your Ideal Stay in Cox's Bazar")}
+            </h2>
+            <p className="mx-auto mt-2 max-w-xl text-sm text-muted-foreground">
+              {t(
+                "আপনার পছন্দের এলাকা, বাজেট বা সুবিধা নির্বাচন করে 'হোটেল খুঁজুন' বাটনে ক্লিক করুন",
+                "Select your preferred area, budget, or amenities and click 'Search Hotels' to view matching stays",
+              )}
+            </p>
+            {!isLoading && hotels.length > 0 && (
+              <span className="mt-4 inline-flex items-center rounded-full border border-feature-hotels-border bg-card px-3 py-1 text-xs font-semibold text-feature-hotels dark:text-indigo-300">
+                {t(
+                  `${formatLocaleNumber(hotels.length, locale)}টি হোটেল অনুসন্ধানের জন্য প্রস্তুত`,
+                  `${hotels.length} hotels ready to search`,
+                )}
+              </span>
+            )}
+          </div>
+        ) : (
+          <>
+            {isLoading && (
+              <div
+                role="status"
+                className="rounded-xl border border-feature-hotels-border bg-feature-hotels-tint/40 p-4 text-sm text-muted-foreground"
+              >
+                {t("হোটেল তথ্য লোড হচ্ছে...", "Loading Cox's Bazar hotels dataset...")}
+              </div>
+            )}
+
+            {!isLoading && loadError && (
+              <div
+                role="alert"
+                className="rounded-xl border border-feature-emergency-border bg-feature-emergency-tint/60 p-4 text-sm text-foreground"
+              >
+                <p className="font-semibold text-feature-emergency dark:text-red-300">
+                  {t(
+                    "তথ্য লোড করা সম্ভব হয়নি, জরুরি প্রয়োজনে সরাসরি ৯৯৯-এ কল করুন",
+                    "Could not load offline snapshot; call 999 directly in an emergency",
+                  )}
+                </p>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-feature-hotels-border bg-feature-hotels-tint px-3 py-1 font-medium text-feature-hotels dark:text-indigo-300">
+                {t("দেখানো হচ্ছে:", "Showing:")}{" "}
+                <strong>
+                  {formatLocaleNumber(visibleHotels.length, locale)} /{" "}
+                  {formatLocaleNumber(displayedHotels.length, locale)}
+                </strong>{" "}
+                {t("টি হোটেল", "hotels")}
+                {displayedHotels.length !== hotels.length && (
+                  <span className="opacity-80">
+                    ({t("মোট", "of")} {formatLocaleNumber(hotels.length, locale)})
+                  </span>
+                )}
+              </span>
+            </div>
+
+            {!isLoading && displayedHotels.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-feature-hotels-border bg-feature-hotels-tint/30 p-10 text-center space-y-3">
+                <p className="font-medium text-foreground">
+                  {t("এই বাজেট বা ফিল্টারে কোনো হোটেল পাওয়া যায়নি।", "No hotels match the selected filters.")}
+                </p>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={handleShowAllHotels}
+                  className="bg-feature-hotels text-white hover:bg-feature-hotels-hover"
+                >
+                  {t("সব হোটেল দেখুন", "Show All Hotels")}
+                </Button>
+              </div>
+            ) : (
+              <>
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  {visibleHotels.map((hotel) => (
+                    <HotelCard key={hotel.hotel_id} hotel={hotel} onSelect={setSelectedHotel} />
+                  ))}
+                </div>
+
+                {hasMore && (
+                  <div className="flex justify-center pt-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="lg"
+                      onClick={() => setVisibleCount((prev) => prev + PAGE_SIZE)}
+                      className="border-feature-hotels-border px-8 font-semibold text-feature-hotels hover:bg-feature-hotels hover:text-white dark:text-indigo-300"
+                    >
+                      {t(
+                        `আরও দেখুন (${formatLocaleNumber(displayedHotels.length - visibleHotels.length, locale)}টি বাকি)`,
+                        `Load More (${displayedHotels.length - visibleHotels.length} remaining)`,
+                      )}
+                    </Button>
+                  </div>
+                )}
+              </>
+            )}
+          </>
+        )}
+      </section>
 
       {selectedHotel && (
         <div

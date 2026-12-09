@@ -1,6 +1,6 @@
 "use client";
 
-import { Search } from "lucide-react";
+import { RotateCcw, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useLocale } from "@/context/LocaleProvider";
 import {
@@ -16,10 +16,11 @@ export type { HotelFilterState };
 interface HotelFiltersProps {
   filters: HotelFilterState;
   onChange: (next: HotelFilterState) => void;
+  onSearch: () => void;
   onReset: () => void;
 }
 
-export function HotelFilters({ filters, onChange, onReset }: HotelFiltersProps) {
+export function HotelFilters({ filters, onChange, onSearch, onReset }: HotelFiltersProps) {
   const { locale, t } = useLocale();
 
   const toggleAmenity = (id: string) => {
@@ -31,7 +32,13 @@ export function HotelFilters({ filters, onChange, onReset }: HotelFiltersProps) 
   };
 
   return (
-    <div className="rounded-xl border border-feature-hotels-border bg-card p-4 space-y-4 shadow-sm">
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSearch();
+      }}
+      className="rounded-xl border border-feature-hotels-border bg-card p-4 space-y-4 shadow-sm"
+    >
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {/* Search */}
         <div className="space-y-1.5">
@@ -220,16 +227,27 @@ export function HotelFilters({ filters, onChange, onReset }: HotelFiltersProps) 
           })}
         </div>
 
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={onReset}
-          className="text-feature-hotels hover:bg-feature-hotels-tint hover:text-feature-hotels dark:text-indigo-300"
-        >
-          {t("ফিল্টার রিসেট", "Reset Filters")}
-        </Button>
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={onReset}
+            className="gap-1.5 border-border text-muted-foreground hover:border-feature-hotels-border hover:bg-feature-hotels-tint hover:text-feature-hotels dark:hover:text-indigo-300"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            <span>{t("রিসেট", "Reset")}</span>
+          </Button>
+          <Button
+            type="submit"
+            size="sm"
+            className="gap-1.5 bg-feature-hotels px-5 font-semibold text-white shadow-xs hover:bg-feature-hotels-hover"
+          >
+            <Search className="h-4 w-4" />
+            <span>{t("হোটেল খুঁজুন", "Search Hotels")}</span>
+          </Button>
+        </div>
       </div>
-    </div>
+    </form>
   );
 }
